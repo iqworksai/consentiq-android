@@ -155,7 +155,7 @@ All callbacks are optional fields on `ConsentIQConfig` and run on the thread tha
 | `onReject(RejectInfo)` | The visitor rejected all optional categories |
 | `onSave(SaveInfo)` | The visitor saved a custom selection |
 | `onClose()` | The visitor backed out without answering. Never fires on accept, reject, save or `hideSheet()` |
-| `onError(ErrorInfo)` | Something the SDK could not do, with a stable `code` and a `message`. The TCF screens report `tcf-unsupported`, `tcf-unavailable`, `tcf-timeout`, `tcf-load-failed` and `tcf-page-error`; a decision ConsentIQ refused for good (`400`, `403`, `404`, `409`, `422`, or any failure under Require CAPTCHA) or a restore refused with `403` reports `consent_refused` with the server's message; a supplied subject id containing `:` reports `invalid_subject_id` |
+| `onError(ErrorInfo)` | Something the SDK could not do, with a stable `code` and a `message`. The TCF screens report `tcf-unsupported`, `tcf-unavailable`, `tcf-timeout`, `tcf-load-failed` and `tcf-page-error`; a decision ConsentIQ refused for good (`400`, `403`, `404`, `409`, `422`, or any failure under Require CAPTCHA) or a restore refused with `403` reports `consent_refused` with the server's message; a supplied subject id containing `:` reports `invalid_subject_id`; a property config that could not be fetched (offline, DNS, a server error) reports `config_load_failed` with the reason |
 
 ## IAB TCF
 

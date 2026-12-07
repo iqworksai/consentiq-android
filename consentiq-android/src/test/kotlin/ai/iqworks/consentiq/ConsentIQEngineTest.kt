@@ -199,6 +199,28 @@ class ConsentIQEngineTest {
         }
 
     @Test
+    fun configFailureIsReportedThroughOnError() =
+        runTest(dispatcher) {
+            http.on("GET", "/api/public/config/${Fixtures.PROPERTY_KEY}", status = 503, body = """{"error":"Service unavailable"}""")
+
+            engine(config().copy(onError = { errors += it })).initialize()
+
+            assertEquals(listOf(ErrorInfo(CONFIG_LOAD_FAILED_ERROR, "Service unavailable")), errors)
+            assertFalse(state.value.isLoading)
+        }
+
+    @Test
+    fun configNetworkFailureIsReportedThroughOnError() =
+        runTest(dispatcher) {
+            http.on("GET", "/api/public/config/${Fixtures.PROPERTY_KEY}") { throw java.net.UnknownHostException("consent.example") }
+
+            engine(config().copy(onError = { errors += it })).initialize()
+
+            assertEquals(listOf(ErrorInfo(CONFIG_LOAD_FAILED_ERROR, "consent.example")), errors)
+            assertFalse(state.value.isLoading)
+        }
+
+    @Test
     fun autoShowFalseNeverOpensTheSheet() =
         runTest(dispatcher) {
             http.onConsentLookup(Fixtures.NO_CONSENT)
