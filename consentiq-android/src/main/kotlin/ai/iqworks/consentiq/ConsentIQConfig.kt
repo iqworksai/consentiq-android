@@ -29,6 +29,8 @@ internal fun isValidSubjectId(subjectId: String): Boolean = ':' !in subjectId
 internal const val INVALID_SUBJECT_ID_ERROR = "invalid_subject_id"
 internal const val INVALID_SUBJECT_ID_MESSAGE = "ConsentIQ subjectId may not contain ':'"
 
+internal const val CONFIG_LOAD_FAILED_ERROR = "config_load_failed"
+
 public data class ConsentIQState(
     val consent: Map<String, Boolean> = DEFAULT_CONSENT,
     val marketingConsent: Map<String, Boolean> = emptyMap(),

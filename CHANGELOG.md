@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A property config that cannot be fetched (offline, DNS, a server error) fires `onError` with code `config_load_failed` and the reason in `message`. It was only logged before.
 - A decision ConsentIQ has not recorded is kept for a later resend on no answer, a `5xx`, `429` or an unanswered challenge, not only on `429`, and a newer decision replaces it. A `400`, `403`, `404`, `409` or `422`, or any failure on a property that requires a captcha on every submit, drops it with its local cache, fires `onError` (`consent_refused`), and the next launch asks again with nothing granted. A kept decision carries the notice version it was made under and is dropped when the notice or the categories change.
 - The local cache is written before the post and belongs to its subject id; a different subject id shows the sheet again.
 - `identityToken` is sent only with a subject id you supply. `FormConsent` takes `identityFor` and sends the signed identifier when the subject is that identifier written differently.

@@ -52,7 +52,15 @@ internal class ConsentIQEngine(
         tcfOpenQueued = false
         try {
             subjectId = resolveSubjectId()
-            val propertyConfig = api.getConfig()
+            val propertyConfig =
+                try {
+                    api.getConfig()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    config.onError?.invoke(ErrorInfo(CONFIG_LOAD_FAILED_ERROR, e.message))
+                    throw e
+                }
             loadedConfig = propertyConfig
             val language =
                 config.language
