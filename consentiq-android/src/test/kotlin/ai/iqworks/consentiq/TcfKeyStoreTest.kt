@@ -52,6 +52,29 @@ class TcfKeyStoreTest {
     }
 
     @Test
+    fun additionalConsentIsWrittenAndRemovedWhenALaterDecisionOmitsIt() {
+        keys.write(decisionKeys() + mapOf("IABTCF_AddtlConsent" to "2~1.35.41~dv.9"))
+        assertEquals("2~1.35.41~dv.9", prefs.getString("IABTCF_AddtlConsent", null))
+
+        keys.write(decisionKeys())
+
+        assertFalse(prefs.contains("IABTCF_AddtlConsent"))
+        assertEquals(Fixtures.TCF_STRING, prefs.getString("IABTCF_TCString", null))
+    }
+
+    @Test
+    fun clearingADecisionOrAllRemovesAdditionalConsent() {
+        keys.writeCmp(2, 1)
+        keys.write(mapOf("IABTCF_AddtlConsent" to "2~1.35~dv."))
+        keys.clearDecision(2)
+        assertFalse(prefs.contains("IABTCF_AddtlConsent"))
+
+        keys.write(mapOf("IABTCF_AddtlConsent" to "2~1.35~dv."))
+        keys.clearAll(2)
+        assertFalse(prefs.contains("IABTCF_AddtlConsent"))
+    }
+
+    @Test
     fun aKeyOnceStoredAsAStringIsRewrittenAsAnInt() {
         prefs.values["IABTCF_gdprApplies"] = "1"
 
@@ -96,7 +119,7 @@ class TcfKeyStoreTest {
 
         keys.clearDecision(2)
 
-        assertEquals(26, TCF_DECISION_KEYS.size)
+        assertEquals(27, TCF_DECISION_KEYS.size)
         assertEquals(setOf("IABTCF_CmpSdkID", "IABTCF_CmpSdkVersion", "IABTCF_gdprApplies", "app_setting"), prefs.values.keys)
     }
 
@@ -109,7 +132,7 @@ class TcfKeyStoreTest {
         prefs.values["app_setting"] = true
 
         keys.clearAll(300)
-        assertEquals(30, prefs.values.size)
+        assertEquals(31, prefs.values.size)
 
         keys.clearAll(2)
         assertEquals(setOf("app_setting"), prefs.values.keys)

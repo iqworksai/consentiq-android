@@ -26,6 +26,11 @@ internal const val TCF_CMP_SDK_ID = "IABTCF_CmpSdkID"
 internal const val TCF_CMP_SDK_VERSION = "IABTCF_CmpSdkVersion"
 internal const val TCF_PUBLISHER_RESTRICTIONS = "IABTCF_PublisherRestrictions"
 internal val TCF_RESTRICTION_PURPOSES = 1..11
+internal const val TCF_ADDTL_CONSENT = "IABTCF_AddtlConsent"
+
+// A decision omits these when they no longer apply, so a value left from an older decision must go.
+internal val TCF_REMOVED_WHEN_ABSENT_KEYS: List<String> =
+    TCF_RESTRICTION_PURPOSES.map { "$TCF_PUBLISHER_RESTRICTIONS$it" } + TCF_ADDTL_CONSENT
 
 // What a decision writes, less CmpSdkID, CmpSdkVersion and gdprApplies, which stay true after a reset.
 internal val TCF_DECISION_KEYS: List<String> =
@@ -45,7 +50,7 @@ internal val TCF_DECISION_KEYS: List<String> =
         "IABTCF_PublisherCC",
         "IABTCF_PurposeOneTreatment",
         "IABTCF_UseNonStandardTexts",
-    ) + TCF_RESTRICTION_PURPOSES.map { "$TCF_PUBLISHER_RESTRICTIONS$it" }
+    ) + TCF_REMOVED_WHEN_ABSENT_KEYS
 
 private const val MIN_CMP_ID = 2
 
