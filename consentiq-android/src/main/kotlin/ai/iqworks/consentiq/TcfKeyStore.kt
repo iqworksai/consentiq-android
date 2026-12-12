@@ -18,8 +18,7 @@ internal class TcfKeyStore(
                 is String -> editor.putString(key, value)
             }
         }
-        for (purpose in TCF_RESTRICTION_PURPOSES) {
-            val key = "$TCF_PUBLISHER_RESTRICTIONS$purpose"
+        for (key in TCF_REMOVED_WHEN_ABSENT_KEYS) {
             if (key !in keys) editor.remove(key)
         }
         editor.apply()
