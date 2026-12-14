@@ -108,6 +108,31 @@ class ConsentIQEngineTcfTest {
         }
 
     @Test
+    fun backOnATvFirstPromptClosesItRecordsNothingAndAsksAgainOnTheNextLaunch() =
+        runTest(dispatcher) {
+            answer(pageEvent("show"), TcfEvent.Back(interacted = false))
+
+            engine(deviceType = DEVICE_TYPE_TV).initialize()
+
+            assertEquals(1, host.pages.single().dismissed)
+            assertEquals(1, closes.size)
+            assertTrue(accepts.isEmpty() && rejects.isEmpty() && saves.isEmpty() && changes.isEmpty())
+            assertTrue(consentPosts().isEmpty())
+            assertNull(store.loadTcf())
+            assertEquals(setOf("IABTCF_CmpSdkID", "IABTCF_CmpSdkVersion", "IABTCF_gdprApplies"), prefs.values.keys)
+            assertTrue(state.value.isTcfActive)
+            assertFalse(state.value.isSheetVisible)
+
+            answer(pageEvent("show"), pageJson(Fixtures.decisionJson()))
+            engine(deviceType = DEVICE_TYPE_TV).initialize()
+
+            assertEquals(listOf(false, false), host.opened.map { it.second })
+            assertEquals(2, opens.size)
+            assertEquals(1, saves.size)
+            assertEquals(Fixtures.TCF_STRING, prefs.getString("IABTCF_TCString", null))
+        }
+
+    @Test
     fun withoutATcfBlockTheSheetRunsAndNoKeysAreWritten() =
         runTest(dispatcher) {
             serve(null)

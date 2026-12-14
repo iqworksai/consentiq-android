@@ -72,7 +72,8 @@ internal class TcfSession(
 
         page.present()
         onShow()
-        val choice = awaitStep(events, token, acceptShow = false, acceptBack = reopen)
+        // TV apps must let Back leave any screen, so on a TV it closes a first prompt too; nothing is recorded.
+        val choice = awaitStep(events, token, acceptShow = false, acceptBack = reopen || deviceType == DEVICE_TYPE_TV)
         if (choice is Step.Done) return choice.outcome
 
         page.dismiss()

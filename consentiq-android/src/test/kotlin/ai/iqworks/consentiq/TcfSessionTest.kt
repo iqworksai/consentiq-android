@@ -21,7 +21,10 @@ class TcfSessionTest {
         TcfSession(host, TcfKeyStore(prefs), ConsentStore(storage), "https://consent.iqworks.ai/api/public/tcf/mobile?key=k")
     private var shows = 0
 
-    private suspend fun run(reopen: Boolean = false) = session.run("subject-1", reopen) { shows++ }
+    private suspend fun run(
+        reopen: Boolean = false,
+        deviceType: String? = null,
+    ) = session.run("subject-1", reopen, deviceType = deviceType) { shows++ }
 
     @Test
     fun everyRunSendsAFreshTokenAndMessagesWithAnotherTokenAreDropped() =
@@ -128,6 +131,85 @@ class TcfSessionTest {
             assertTrue(run() is TcfOutcome.Decided)
             assertEquals(0, host.pages.single().dismissed)
             assertEquals(1, shows)
+        }
+
+    @Test
+    fun backIsIgnoredOnAFirstPromptOnAPhoneOrTablet() =
+        runTest {
+            host.onStart = { page ->
+                page.send(pageEvent("show"))
+                page.send(TcfEvent.Back(interacted = false))
+                page.send(pageJson(Fixtures.decisionJson()))
+            }
+
+            assertTrue(run(deviceType = DEVICE_TYPE_MOBILE) is TcfOutcome.Decided)
+            assertTrue(run(deviceType = DEVICE_TYPE_TABLET) is TcfOutcome.Decided)
+            assertTrue(host.pages.all { it.dismissed == 0 })
+        }
+
+    @Test
+    fun backClosesAFirstPromptOnATvAndStoresNothing() =
+        runTest {
+            host.onStart = { page ->
+                page.send(pageEvent("show"))
+                page.send(TcfEvent.Back(interacted = false))
+            }
+
+            assertEquals(TcfOutcome.Closed, run(deviceType = DEVICE_TYPE_TV))
+            assertEquals(1, host.pages.single().dismissed)
+            assertEquals(1, host.pages.single().released)
+            assertEquals(1, shows)
+            assertTrue(prefs.values.isEmpty())
+            assertEquals(null, ConsentStore(storage).loadTcf())
+        }
+
+    @Test
+    fun backAfterInteractionOnATvFirstPromptStillLandsADecisionInFlight() =
+        runTest {
+            host.onStart = { page ->
+                page.send(pageEvent("show"))
+                page.send(TcfEvent.Back(interacted = true))
+                launch {
+                    delay(8_000)
+                    page.send(pageJson(Fixtures.decisionJson()))
+                }
+            }
+
+            assertTrue(run(deviceType = DEVICE_TYPE_TV) is TcfOutcome.Decided)
+            assertEquals(1, host.pages.single().dismissed)
+            assertEquals(Fixtures.TCF_STRING, prefs.getString("IABTCF_TCString", null))
+        }
+
+    @Test
+    fun backAfterInteractionOnATvFirstPromptWithNoDecisionClosesAfterTheGrace() =
+        runTest {
+            host.onStart = { page ->
+                page.send(pageEvent("show"))
+                page.send(TcfEvent.Back(interacted = true))
+            }
+
+            val outcome = async { run(deviceType = DEVICE_TYPE_TV) }
+            advanceTimeBy(TCF_CLOSE_GRACE_MS - 1)
+            runCurrent()
+            assertFalse(outcome.isCompleted)
+            assertEquals(1, host.pages.single().dismissed)
+
+            advanceTimeBy(2)
+            runCurrent()
+            assertEquals(TcfOutcome.Closed, outcome.await())
+            assertTrue(prefs.values.isEmpty())
+        }
+
+    @Test
+    fun backOnAReopenedPageOnATvIsUnchanged() =
+        runTest {
+            host.onStart = { page ->
+                page.send(pageEvent("show"))
+                page.send(TcfEvent.Back(interacted = false))
+            }
+
+            assertEquals(TcfOutcome.Closed, run(reopen = true, deviceType = DEVICE_TYPE_TV))
+            assertEquals(1, host.pages.single().dismissed)
         }
 
     @Test
