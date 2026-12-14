@@ -266,7 +266,13 @@ internal class ConsentIQEngine(
         val session =
             TcfSession(tcfHost, tcfKeys, store, tcfPageUrl(api.baseUrl, config.propertyKey), tcfReadyTimeoutMs, tcfAnswerTimeoutMs)
         val outcome =
-            session.run(subjectId, reopen, siteSubject = subjectSource != null, identityToken = identityTokenForSubject) {
+            session.run(
+                subjectId,
+                reopen,
+                siteSubject = subjectSource != null,
+                identityToken = identityTokenForSubject,
+                deviceType = api.deviceType,
+            ) {
                 config.onOpen?.invoke()
             }
         when (outcome) {
@@ -434,26 +440,20 @@ internal class ConsentIQEngine(
         // The decision applies at once and stands locally; the server record makes it stand across launches.
         store.saveConsent(cookie, subjectId)
         val decision = UnrecordedDecision(cookie, marketing, subjectId, resetGeneration)
-        val captchaToken =
-            if (loadedConfig.requiresCaptcha()) {
-                captcha.tokenOrWarn(logger) ?: return settleFailure(null, CAPTCHA_FAILED_WARNING, decision)
-            } else {
-                null
-            }
         try {
-            submitAnsweringChallenge(captchaToken, { captcha }, logger) { token ->
-                api.submitConsent(
-                    ConsentSubmission(
-                        subjectId = decision.subjectId,
-                        cookieConsents = cookie,
-                        marketingConsents = marketing,
-                        consentMethod = "sdk",
-                        captchaToken = token,
-                        identityToken = identityTokenForSubject,
-                        subjectSource = subjectSource,
-                    ),
-                )
-            } ?: return settleFailure(null, CAPTCHA_FAILED_WARNING, decision)
+            api.submitWithCaptcha(
+                ConsentSubmission(
+                    subjectId = decision.subjectId,
+                    cookieConsents = cookie,
+                    marketingConsents = marketing,
+                    consentMethod = "sdk",
+                    identityToken = identityTokenForSubject,
+                    subjectSource = subjectSource,
+                ),
+                loadedConfig,
+                { captcha },
+                logger,
+            ) ?: return settleFailure(null, CAPTCHA_FAILED_WARNING, decision)
             if (decision.generation != resetGeneration) return
             store.clearPending()
             store.clearUnrecorded()

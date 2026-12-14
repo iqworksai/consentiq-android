@@ -31,6 +31,11 @@ public object ConsentIQ {
     private val captchaProviders = HashMap<String, CaptchaTokenProvider>()
     private var integritySource: IntegrityTokenSource? = null
 
+    // Detected once at init; null until then.
+    @Volatile
+    internal var deviceType: String? = null
+        private set
+
     public val isInitialized: Boolean
         get() = engine != null
 
@@ -52,6 +57,8 @@ public object ConsentIQ {
         integritySource = PlayIntegrityTokenSource(app, config.playIntegrityCloudProjectNumber)
         val api = ConsentIQApiClient(config.propertyKey, config.apiUrl, logger = log)
         api.attestation = appAttestation(log)
+        deviceType = deviceTypeOf(app)
+        api.deviceType = deviceType
         initWith(
             config = config,
             store = ConsentStore(SharedPreferencesStorage(context)),

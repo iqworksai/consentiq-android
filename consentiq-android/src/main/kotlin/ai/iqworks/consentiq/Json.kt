@@ -117,6 +117,7 @@ internal fun parsePropertyConfig(json: JSONObject): PropertyConfig {
         privacyNoticeUrl = json.stringOrNull("privacyNoticeUrl"),
         requireCaptcha = json.optBoolean("requireCaptcha", false),
         turnstileSiteKey = json.stringOrNull("turnstileSiteKey"),
+        captchaProofAccepted = json.optBoolean("captchaProofAccepted", false),
         autoBlock = json.optBoolean("autoBlock", false),
         translations = parseTranslations(json.objectOrNull("translations")),
         labels = parseLabels(json.objectOrNull("labels")),
@@ -258,5 +259,6 @@ internal fun ConsentSubmission.toJson(propertyKey: String): JSONObject {
     identityToken?.let { json.put("identityToken", it) }
     subjectSource?.let { json.put("subjectSource", it) }
     noticeVersion?.let { json.put("noticeVersion", it) }
+    context?.deviceType?.let { json.put("context", JSONObject().put("deviceType", it)) }
     return json
 }

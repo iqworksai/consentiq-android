@@ -27,6 +27,7 @@ public class FormConsent internal constructor(
     private val captcha: () -> CaptchaTokenProvider,
     private val identityToken: String? = null,
     attestation: AppAttestation? = null,
+    deviceType: String? = null,
     // The identifier identityToken was signed for. When the subject id is that identifier written
     // differently (an email's case, a phone's spacing) the signed form is sent; any other subject goes
     // unsigned, since the token cannot verify for it.
@@ -34,6 +35,7 @@ public class FormConsent internal constructor(
 ) {
     init {
         if (attestation != null) api.attestation = attestation
+        if (deviceType != null && api.deviceType == null) api.deviceType = deviceType
     }
 
     public constructor(
@@ -61,6 +63,7 @@ public class FormConsent internal constructor(
         captcha = { ConsentIQ.captchaProviderFor(api.baseUrl, propertyKey) },
         identityToken = identityToken,
         attestation = ConsentIQ.appAttestation(logger),
+        deviceType = ConsentIQ.deviceType,
         identityFor = identityFor,
     )
 
@@ -97,26 +100,20 @@ public class FormConsent internal constructor(
         mutableSubmitting.value = true
         try {
             val snapshot = mutableConsents.value
-            val captchaToken =
-                if (propertyConfig().requiresCaptcha()) {
-                    captcha().tokenOrWarn(logger) ?: return null
-                } else {
-                    null
-                }
             val result =
-                submitAnsweringChallenge(captchaToken, captcha, logger) { token ->
-                    api.submitConsent(
-                        ConsentSubmission(
-                            subjectId = signedSubjectId,
-                            subjectType = subjectType,
-                            marketingConsents = snapshot,
-                            consentMethod = "form",
-                            captchaToken = token,
-                            identityToken = signedToken,
-                            subjectSource = SITE_SUBJECT_SOURCE,
-                        ),
-                    )
-                } ?: return null
+                api.submitWithCaptcha(
+                    ConsentSubmission(
+                        subjectId = signedSubjectId,
+                        subjectType = subjectType,
+                        marketingConsents = snapshot,
+                        consentMethod = "form",
+                        identityToken = signedToken,
+                        subjectSource = SITE_SUBJECT_SOURCE,
+                    ),
+                    propertyConfig(),
+                    captcha,
+                    logger,
+                ) ?: return null
             val outcome = FormConsentResult(result.consentId, result.proofHash, snapshot)
             onConsentSubmitted?.invoke(outcome)
             return outcome

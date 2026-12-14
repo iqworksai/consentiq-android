@@ -19,6 +19,7 @@ internal class TcfSession(
         reopen: Boolean,
         siteSubject: Boolean = false,
         identityToken: String? = null,
+        deviceType: String? = null,
         onShow: () -> Unit,
     ): TcfOutcome {
         val events = Channel<TcfEvent>(Channel.UNLIMITED)
@@ -31,7 +32,7 @@ internal class TcfSession(
                 return TcfOutcome.Failed(TCF_UNAVAILABLE, e.message ?: "web view open failed")
             }
         return try {
-            drive(page, events, subjectId, reopen, siteSubject, identityToken, onShow)
+            drive(page, events, subjectId, reopen, siteSubject, identityToken, deviceType, onShow)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -48,6 +49,7 @@ internal class TcfSession(
         reopen: Boolean,
         siteSubject: Boolean,
         identityToken: String?,
+        deviceType: String?,
         onShow: () -> Unit,
     ): TcfOutcome {
         val ready =
@@ -59,7 +61,9 @@ internal class TcfSession(
         if (ready is TcfEvent.Failed) return TcfOutcome.Failed(TCF_LOAD_FAILED, ready.reason)
 
         val token = newToken()
-        page.start(tcfStartScript(subjectId, store.loadTcf(), store.loadConsent(subjectId), reopen, token, siteSubject, identityToken))
+        page.start(
+            tcfStartScript(subjectId, store.loadTcf(), store.loadConsent(subjectId), reopen, token, siteSubject, identityToken, deviceType),
+        )
 
         val answer =
             withTimeoutOrNull(answerTimeoutMs) { awaitStep(events, token, acceptShow = true, acceptBack = false) }

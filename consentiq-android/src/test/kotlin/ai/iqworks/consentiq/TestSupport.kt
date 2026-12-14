@@ -276,7 +276,9 @@ object Fixtures {
         bannerColors: String = "",
         resolvedRegulation: String? = "DPDPA",
         tcf: String? = null,
+        captchaProofAccepted: Boolean? = null,
     ): String {
+        val proofBlock = if (captchaProofAccepted == null) "" else "\"captchaProofAccepted\": $captchaProofAccepted,"
         val tcfBlock = if (tcf == null) "" else "\"tcf\": $tcf,"
         val notice = if (noticeUrl == null) "null" else "\"$noticeUrl\""
         val color = if (primaryColor == null) "" else "\"primaryColor\": \"$primaryColor\","
@@ -310,6 +312,7 @@ object Fixtures {
               "privacyNoticeUrl": "/api/public/privacy/pk_test_android",
               "requireCaptcha": $requireCaptcha,
               "turnstileSiteKey": $siteKey,
+              $proofBlock
               "autoBlock": false,
               $tcfBlock
               "translations": {
