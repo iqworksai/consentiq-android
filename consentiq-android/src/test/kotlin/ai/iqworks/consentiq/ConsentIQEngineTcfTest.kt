@@ -59,6 +59,7 @@ class ConsentIQEngineTcfTest {
     private fun TestScope.engine(
         autoShow: Boolean = true,
         subjectId: String? = null,
+        deviceType: String? = null,
     ): ConsentIQEngine {
         val config =
             ConsentIQConfig(
@@ -78,6 +79,7 @@ class ConsentIQEngineTcfTest {
                 onError = { errors += it },
             )
         val api = ConsentIQApiClient(Fixtures.PROPERTY_KEY, "http://stub", http, dispatcher)
+        api.deviceType = deviceType
         return ConsentIQEngine(config, store, api, logger, state, tcfHost = host, tcfKeys = TcfKeyStore(prefs))
     }
 
@@ -86,6 +88,24 @@ class ConsentIQEngineTcfTest {
     }
 
     private fun consentPosts() = http.requests.filter { it.method == "POST" }
+
+    @Test
+    fun theTcfPageIsToldTheDeviceType() =
+        runTest(dispatcher) {
+            answer(pageEvent("current"))
+
+            engine(deviceType = DEVICE_TYPE_TV).initialize()
+
+            assertEquals(
+                "tv",
+                startOptions(
+                    host.pages
+                        .single()
+                        .scripts
+                        .single(),
+                ).getString("deviceType"),
+            )
+        }
 
     @Test
     fun withoutATcfBlockTheSheetRunsAndNoKeysAreWritten() =

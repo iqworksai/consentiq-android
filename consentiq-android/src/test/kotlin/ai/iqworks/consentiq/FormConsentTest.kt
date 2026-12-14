@@ -34,6 +34,8 @@ class FormConsentTest {
         captcha: CaptchaTokenProvider = CaptchaTokenProvider.UNAVAILABLE,
         identityToken: String? = null,
         identityFor: String? = null,
+        attestation: AppAttestation? = null,
+        deviceType: String? = null,
     ) = FormConsent(
         propertyKey = Fixtures.PROPERTY_KEY,
         subjectId = subjectId,
@@ -47,6 +49,8 @@ class FormConsentTest {
         captcha = { captcha },
         identityToken = identityToken,
         identityFor = identityFor,
+        attestation = attestation,
+        deviceType = deviceType,
     )
 
     private fun captchaConfig(): PropertyConfig = parsePropertyConfig(JSONObject(Fixtures.configJson(requireCaptcha = true)))
@@ -69,6 +73,33 @@ class FormConsentTest {
             val post = http.posts().single()
             assertEquals("alice@example.com", post.getString("subjectId"))
             assertEquals("v2.1.sig", post.getString("identityToken"))
+        }
+
+    @Test
+    fun anAttestedFormSubmitTriesWithoutACaptchaFirstAndCarriesTheDeviceType() =
+        runTest(dispatcher) {
+            var posts = 0
+            http.on("POST", "/api/public/consent") {
+                posts++
+                if (posts == 1) HttpResponse(428, """{"error":"captcha_required"}""") else HttpResponse(200, Fixtures.SUBMIT_OK)
+            }
+            val captcha = FakeCaptchaProvider { "tok" }
+
+            val result =
+                form(
+                    sharedConfig = captchaConfig(),
+                    captcha = captcha,
+                    attestation = AppAttestation({ "proof" }, logger),
+                    deviceType = DEVICE_TYPE_TABLET,
+                ).submit()
+
+            assertEquals("c-123", result?.consentId)
+            val sent = http.posts()
+            assertEquals(2, sent.size)
+            assertFalse(sent[0].has("captchaToken"))
+            assertEquals("tok", sent[1].getString("captchaToken"))
+            assertTrue(sent.all { it.getJSONObject("context").getString("deviceType") == "tablet" })
+            assertEquals(1, captcha.calls)
         }
 
     @Test

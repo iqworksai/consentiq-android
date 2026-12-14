@@ -168,6 +168,7 @@ internal fun tcfStartScript(
     token: String,
     siteSubject: Boolean = false,
     identityToken: String? = null,
+    deviceType: String? = null,
 ): String {
     val options =
         JSONObject()
@@ -178,6 +179,8 @@ internal fun tcfStartScript(
             .put("token", token)
     if (siteSubject) options.put("subjectSource", SITE_SUBJECT_SOURCE)
     identityToken?.let { options.put("identityToken", it) }
+    // The page records the TCF consent itself and forwards this as context.deviceType; an older page ignores it.
+    deviceType?.let { options.put("deviceType", it) }
     return "window.consentiqTcfStart($options)"
 }
 

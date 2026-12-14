@@ -65,6 +65,49 @@ internal suspend fun submitAnsweringChallenge(
         send(token)
     }
 
+// What a property with Require CAPTCHA answers a submit that carried no valid token.
+internal val ConsentIQException.isCaptchaFailed: Boolean
+    get() = status == 400 && errorCode == "CAPTCHA_FAILED"
+
+/**
+ * Sends a submission under the captcha rule. One carrying a Play Integrity proof goes first without a
+ * token, even where the property requires a captcha, since ConsentIQ accepts a verified proof in its
+ * place; only when it is refused for want of a captcha (400 CAPTCHA_FAILED or 428) is one solved and the
+ * submission sent once more. Without a proof, a property that requires a captcha gets its token up front
+ * and any other property solves one only on a 428, as before. Returns null, having logged the captcha
+ * warning, when a needed challenge fails.
+ */
+internal suspend fun ConsentIQApiClient.submitWithCaptcha(
+    submission: ConsentSubmission,
+    requiresCaptcha: Boolean,
+    captcha: () -> CaptchaTokenProvider,
+    logger: ConsentIQLogger,
+): SubmitResult? {
+    // Once ConsentIQ has refused this app's proof in place of the captcha (a server that does not yet
+    // accept it, or no response keys entered), asking again only costs a request and a Play Integrity call.
+    if (requiresCaptcha && proofRefusedForCaptcha) {
+        val token = captcha().tokenOrWarn(logger) ?: return null
+        return submitAnsweringChallenge(token, captcha, logger) { send(prepare(submission.copy(captchaToken = it))) }
+    }
+    val first = prepare(submission.copy(captchaToken = null))
+    if (first.isAttested) {
+        try {
+            return send(first)
+        } catch (e: ConsentIQException) {
+            if (!e.isCaptchaFailed && !e.isCaptchaRequired) throw e
+            if (e.isCaptchaFailed) proofRefusedForCaptcha = true
+        }
+        val token = captcha().tokenOrWarn(logger) ?: return null
+        // A Play Integrity token is spent once and bound to the body, so the retry is signed afresh.
+        return send(prepare(submission.copy(captchaToken = token)))
+    }
+    // No proof could be had moments ago, so a retry does not wait on Play Integrity again.
+    val firstToken = if (requiresCaptcha) captcha().tokenOrWarn(logger) ?: return null else null
+    return submitAnsweringChallenge(firstToken, captcha, logger) { token ->
+        send(if (token == null) first else prepare(submission.copy(captchaToken = token), attest = false))
+    }
+}
+
 internal fun originOf(url: String): String? {
     val uri =
         try {

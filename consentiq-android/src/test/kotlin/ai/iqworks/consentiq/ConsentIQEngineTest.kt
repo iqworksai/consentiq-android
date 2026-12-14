@@ -70,6 +70,8 @@ class ConsentIQEngineTest {
         config: ConsentIQConfig = config(),
         captcha: CaptchaTokenProvider = CaptchaTokenProvider.UNAVAILABLE,
         now: () -> Long = System::currentTimeMillis,
+        attestation: AppAttestation? = null,
+        deviceType: String? = null,
     ): ConsentIQEngine {
         val api =
             ConsentIQApiClient(
@@ -78,6 +80,8 @@ class ConsentIQEngineTest {
                 http = http,
                 ioDispatcher = dispatcher,
             )
+        api.attestation = attestation
+        api.deviceType = deviceType
         return ConsentIQEngine(config, store, api, logger, state, captcha, now = now)
     }
 
@@ -334,6 +338,80 @@ class ConsentIQEngineTest {
             assertEquals(2, captcha.calls)
             assertEquals(2, changes.size)
             assertTrue(logger.warnings.isEmpty())
+        }
+
+    @Test
+    fun anAttestedSubmitOnARequireCaptchaPropertyIsRecordedWithoutACaptchaAndCarriesTheDeviceType() =
+        runTest(dispatcher) {
+            http.on("GET", "/api/public/config/${Fixtures.PROPERTY_KEY}", body = Fixtures.configJson(requireCaptcha = true))
+            http.onConsentLookup(Fixtures.NO_CONSENT)
+            val captcha = FakeCaptchaProvider { "tok" }
+            val engine = engine(captcha = captcha, attestation = AppAttestation({ "proof" }, logger), deviceType = DEVICE_TYPE_TV)
+            engine.initialize()
+
+            engine.acceptAll()
+
+            val post = http.posts().single()
+            assertFalse(post.has("captchaToken"))
+            assertEquals("tv", post.getJSONObject("context").getString("deviceType"))
+            assertEquals(0, captcha.calls)
+            assertEquals(1, changes.size)
+        }
+
+    @Test
+    fun anAttestedSubmitRefusedForWantOfACaptchaIsRecordedAfterOneChallenge() =
+        runTest(dispatcher) {
+            http.on("GET", "/api/public/config/${Fixtures.PROPERTY_KEY}", body = Fixtures.configJson(requireCaptcha = true))
+            http.onConsentLookup(Fixtures.NO_CONSENT)
+            var posts = 0
+            http.on("POST", "/api/public/consent") {
+                posts++
+                if (posts == 1) {
+                    HttpResponse(400, """{"error":"Captcha verification failed. Please try again.","errorCode":"CAPTCHA_FAILED"}""")
+                } else {
+                    HttpResponse(200, Fixtures.SUBMIT_OK)
+                }
+            }
+            val captcha = FakeCaptchaProvider { "tok" }
+            val engine = engine(captcha = captcha, attestation = AppAttestation({ "proof" }, logger))
+            engine.initialize()
+
+            engine.acceptAll()
+
+            val sent = http.posts()
+            assertEquals(2, sent.size)
+            assertFalse(sent[0].has("captchaToken"))
+            assertEquals("tok", sent[1].getString("captchaToken"))
+            assertEquals(1, captcha.calls)
+            assertEquals(1, changes.size)
+            assertTrue(logger.warnings.isEmpty())
+        }
+
+    @Test
+    fun anAttestedSubmitWhoseCaptchaThenFailsIsDroppedOnARequireCaptchaProperty() =
+        runTest(dispatcher) {
+            http.on("GET", "/api/public/config/${Fixtures.PROPERTY_KEY}", body = Fixtures.configJson(requireCaptcha = true))
+            http.onConsentLookup(Fixtures.NO_CONSENT)
+            http.on(
+                "POST",
+                "/api/public/consent",
+                status = 400,
+                body = """{"error":"Captcha verification failed.","errorCode":"CAPTCHA_FAILED"}""",
+            )
+            val engine =
+                engine(
+                    launchConfig(),
+                    FakeCaptchaProvider { throw CaptchaException("cancelled") },
+                    attestation = AppAttestation({ "proof" }, logger),
+                )
+            engine.initialize()
+
+            engine.acceptAll()
+
+            assertEquals(1, http.posts().size)
+            assertNull(store.loadPending())
+            assertNull(store.loadConsent(engine.subjectId))
+            assertEquals(listOf(CONSENT_REFUSED_ERROR), errors.map { it.code })
         }
 
     @Test

@@ -179,6 +179,14 @@ public data class ConsentSubmission(
     val subjectSource: String? = null,
     // The notice version a resent decision was made under; ConsentIQ refuses it once the notice changed.
     val noticeVersion: Int? = null,
+    // Left null, the client fills in the device type ConsentIQ.init detected.
+    val context: ConsentContext? = null,
+)
+
+/** What the app reports about the device a consent was given on. */
+public data class ConsentContext(
+    // One of DEVICE_TYPE_MOBILE, DEVICE_TYPE_TABLET or DEVICE_TYPE_TV.
+    val deviceType: String? = null,
 )
 
 public data class SubmitResult(
@@ -221,7 +229,11 @@ public data class ErrorInfo(
     val message: String?,
 )
 
-public class ConsentIQException(
-    message: String,
-    public val status: Int,
-) : Exception(message)
+public class ConsentIQException
+    @JvmOverloads
+    constructor(
+        message: String,
+        public val status: Int,
+        // The server's stable errorCode, such as CAPTCHA_FAILED; null when the answer carried none.
+        public val errorCode: String? = null,
+    ) : Exception(message)

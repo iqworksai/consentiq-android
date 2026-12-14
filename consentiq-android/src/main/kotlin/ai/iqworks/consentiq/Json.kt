@@ -258,5 +258,6 @@ internal fun ConsentSubmission.toJson(propertyKey: String): JSONObject {
     identityToken?.let { json.put("identityToken", it) }
     subjectSource?.let { json.put("subjectSource", it) }
     noticeVersion?.let { json.put("noticeVersion", it) }
+    context?.deviceType?.let { json.put("context", JSONObject().put("deviceType", it)) }
     return json
 }

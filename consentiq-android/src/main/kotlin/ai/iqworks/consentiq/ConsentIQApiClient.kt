@@ -18,6 +18,12 @@ public class ConsentIQApiClient(
     // Signs each submission so ConsentIQ knows it came from this app; null sends nothing.
     internal var attestation: AppAttestation? = null
 
+    // Sent as context.deviceType on a submission that names none of its own.
+    internal var deviceType: String? = null
+
+    @Volatile
+    internal var proofRefusedForCaptcha: Boolean = false
+
     public suspend fun getConfig(): PropertyConfig {
         logger.debug("[ConsentIQ] Fetching config for property $propertyKey")
         return parsePropertyConfig(request("GET", "$baseUrl/api/public/config/$propertyKey"))
@@ -37,11 +43,26 @@ public class ConsentIQApiClient(
         return parseConsentLookup(request("POST", url, JSONObject().put("identityToken", identityToken).toString()))
     }
 
-    public suspend fun submitConsent(submission: ConsentSubmission): SubmitResult {
-        logger.debug("[ConsentIQ] Submitting consent via ${submission.consentMethod}")
-        val body = submission.toJson(propertyKey).toString()
-        val headers = attestation?.headers(body).orEmpty()
-        return parseSubmitResult(request("POST", "$baseUrl/api/public/consent", body, headers))
+    public suspend fun submitConsent(submission: ConsentSubmission): SubmitResult = send(prepare(submission))
+
+    // Signs the exact body, so a retry with a captcha token is prepared afresh.
+    internal suspend fun prepare(
+        submission: ConsentSubmission,
+        attest: Boolean = true,
+    ): PreparedSubmission {
+        val withContext =
+            if (submission.context?.deviceType == null && deviceType != null) {
+                submission.copy(context = (submission.context ?: ConsentContext()).copy(deviceType = deviceType))
+            } else {
+                submission
+            }
+        val body = withContext.toJson(propertyKey).toString()
+        return PreparedSubmission(withContext.consentMethod, body, if (attest) attestation?.headers(body).orEmpty() else emptyMap())
+    }
+
+    internal suspend fun send(prepared: PreparedSubmission): SubmitResult {
+        logger.debug("[ConsentIQ] Submitting consent via ${prepared.consentMethod}")
+        return parseSubmitResult(request("POST", "$baseUrl/api/public/consent", prepared.body, prepared.headers))
     }
 
     public suspend fun verifyConsent(consentId: String): VerifyResult =
@@ -58,8 +79,9 @@ public class ConsentIQApiClient(
                 http.execute(HttpRequest(method = method, url = url, body = body, headers = headers))
             }
         if (response.status !in 200..299) {
-            val message = runCatching { JSONObject(response.body).stringOrNull("error") }.getOrNull()
-            throw ConsentIQException(message ?: "HTTP ${response.status}", response.status)
+            val error = runCatching { JSONObject(response.body) }.getOrNull()
+            val message = error?.stringOrNull("error")
+            throw ConsentIQException(message ?: "HTTP ${response.status}", response.status, error?.stringOrNull("errorCode"))
         }
         return try {
             JSONObject(response.body)
@@ -67,6 +89,15 @@ public class ConsentIQApiClient(
             throw ConsentIQException("Invalid JSON response", response.status)
         }
     }
+}
+
+internal class PreparedSubmission(
+    val consentMethod: String,
+    val body: String,
+    val headers: Map<String, String>,
+) {
+    val isAttested: Boolean
+        get() = headers.isNotEmpty()
 }
 
 internal fun encodePathSegment(value: String): String = URLEncoder.encode(value, "UTF-8").replace("+", "%20")
