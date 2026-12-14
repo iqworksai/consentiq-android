@@ -343,7 +343,11 @@ class ConsentIQEngineTest {
     @Test
     fun anAttestedSubmitOnARequireCaptchaPropertyIsRecordedWithoutACaptchaAndCarriesTheDeviceType() =
         runTest(dispatcher) {
-            http.on("GET", "/api/public/config/${Fixtures.PROPERTY_KEY}", body = Fixtures.configJson(requireCaptcha = true))
+            http.on(
+                "GET",
+                "/api/public/config/${Fixtures.PROPERTY_KEY}",
+                body = Fixtures.configJson(requireCaptcha = true, captchaProofAccepted = true),
+            )
             http.onConsentLookup(Fixtures.NO_CONSENT)
             val captcha = FakeCaptchaProvider { "tok" }
             val engine = engine(captcha = captcha, attestation = AppAttestation({ "proof" }, logger), deviceType = DEVICE_TYPE_TV)
@@ -361,7 +365,11 @@ class ConsentIQEngineTest {
     @Test
     fun anAttestedSubmitRefusedForWantOfACaptchaIsRecordedAfterOneChallenge() =
         runTest(dispatcher) {
-            http.on("GET", "/api/public/config/${Fixtures.PROPERTY_KEY}", body = Fixtures.configJson(requireCaptcha = true))
+            http.on(
+                "GET",
+                "/api/public/config/${Fixtures.PROPERTY_KEY}",
+                body = Fixtures.configJson(requireCaptcha = true, captchaProofAccepted = true),
+            )
             http.onConsentLookup(Fixtures.NO_CONSENT)
             var posts = 0
             http.on("POST", "/api/public/consent") {
@@ -390,7 +398,11 @@ class ConsentIQEngineTest {
     @Test
     fun anAttestedSubmitWhoseCaptchaThenFailsIsDroppedOnARequireCaptchaProperty() =
         runTest(dispatcher) {
-            http.on("GET", "/api/public/config/${Fixtures.PROPERTY_KEY}", body = Fixtures.configJson(requireCaptcha = true))
+            http.on(
+                "GET",
+                "/api/public/config/${Fixtures.PROPERTY_KEY}",
+                body = Fixtures.configJson(requireCaptcha = true, captchaProofAccepted = true),
+            )
             http.onConsentLookup(Fixtures.NO_CONSENT)
             http.on(
                 "POST",
@@ -412,6 +424,22 @@ class ConsentIQEngineTest {
             assertNull(store.loadPending())
             assertNull(store.loadConsent(engine.subjectId))
             assertEquals(listOf(CONSENT_REFUSED_ERROR), errors.map { it.code })
+        }
+
+    @Test
+    fun anAttestedSubmitSolvesUpFrontWhenTheConfigDoesNotSayTheProofIsAccepted() =
+        runTest(dispatcher) {
+            http.on("GET", "/api/public/config/${Fixtures.PROPERTY_KEY}", body = Fixtures.configJson(requireCaptcha = true))
+            http.onConsentLookup(Fixtures.NO_CONSENT)
+            val captcha = FakeCaptchaProvider { "tok" }
+            val engine = engine(captcha = captcha, attestation = AppAttestation({ "proof" }, logger))
+            engine.initialize()
+
+            engine.acceptAll()
+
+            assertEquals("tok", http.posts().single().getString("captchaToken"))
+            assertEquals(1, captcha.calls)
+            assertEquals(1, changes.size)
         }
 
     @Test

@@ -117,6 +117,7 @@ internal fun parsePropertyConfig(json: JSONObject): PropertyConfig {
         privacyNoticeUrl = json.stringOrNull("privacyNoticeUrl"),
         requireCaptcha = json.optBoolean("requireCaptcha", false),
         turnstileSiteKey = json.stringOrNull("turnstileSiteKey"),
+        captchaProofAccepted = json.optBoolean("captchaProofAccepted", false),
         autoBlock = json.optBoolean("autoBlock", false),
         translations = parseTranslations(json.objectOrNull("translations")),
         labels = parseLabels(json.objectOrNull("labels")),

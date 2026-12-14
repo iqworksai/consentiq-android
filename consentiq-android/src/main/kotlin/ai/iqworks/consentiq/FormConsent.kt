@@ -110,7 +110,7 @@ public class FormConsent internal constructor(
                         identityToken = signedToken,
                         subjectSource = SITE_SUBJECT_SOURCE,
                     ),
-                    propertyConfig().requiresCaptcha(),
+                    propertyConfig(),
                     captcha,
                     logger,
                 ) ?: return null

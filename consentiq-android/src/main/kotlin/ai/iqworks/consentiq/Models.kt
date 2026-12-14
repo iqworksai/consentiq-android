@@ -28,6 +28,8 @@ public data class PropertyConfig(
     val labels: Map<String, BannerLabels>,
     val rtl: List<String>,
     val tcf: TcfSettings? = null,
+    // Require CAPTCHA is on and ConsentIQ can verify this app's proof in its place. Absent from older servers.
+    val captchaProofAccepted: Boolean = false,
 ) {
     public fun labelsFor(language: String): BannerLabels? = labels[language] ?: labels[baseTag(language)] ?: labels["en"]
 

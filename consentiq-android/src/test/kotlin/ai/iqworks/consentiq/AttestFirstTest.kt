@@ -3,6 +3,7 @@ package ai.iqworks.consentiq
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -42,7 +43,12 @@ class AttestFirstTest {
     private suspend fun ConsentIQApiClient.submit(
         requiresCaptcha: Boolean,
         captcha: CaptchaTokenProvider,
-    ): SubmitResult? = submitWithCaptcha(ConsentSubmission(subjectId = "s"), requiresCaptcha, { captcha }, logger)
+        proofAccepted: Boolean? = requiresCaptcha,
+    ): SubmitResult? {
+        val config =
+            parsePropertyConfig(JSONObject(Fixtures.configJson(requireCaptcha = requiresCaptcha, captchaProofAccepted = proofAccepted)))
+        return submitWithCaptcha(ConsentSubmission(subjectId = "s"), config, { captcha }, logger)
+    }
 
     @Test
     fun anAttestedSubmitOnARequireCaptchaPropertyGoesFirstWithoutACaptcha() =
@@ -170,41 +176,52 @@ class AttestFirstTest {
         }
 
     @Test
-    fun afterACaptchaFailedRefusalTheSessionSolvesUpFrontStillSendingTheProof() =
+    fun withoutTheServersWordAnAttestedSubmitSolvesUpFrontAsBefore() =
         runTest(dispatcher) {
-            answers(captchaFailed, ok)
-            val captcha = FakeCaptchaProvider { "tok" }
-            val api = api(proof = true)
+            for (accepted in listOf(null, false)) {
+                http.requests.clear()
+                answers(ok)
+                val captcha = FakeCaptchaProvider { "tok" }
 
-            api.submit(requiresCaptcha = true, captcha)
-            http.requests.clear()
-            api.submit(requiresCaptcha = true, captcha)
+                assertEquals("c-123", api(proof = true).submit(requiresCaptcha = true, captcha, proofAccepted = accepted)?.consentId)
 
-            val post = http.posts().single()
-            assertEquals("tok", post.getString("captchaToken"))
-            assertTrue(
-                http.requests
-                    .single()
-                    .headers
-                    .containsKey(INTEGRITY_HEADER),
-            )
-            assertEquals(2, captcha.calls)
+                assertEquals("tok", http.posts().single().getString("captchaToken"))
+                assertTrue(
+                    http.requests
+                        .single()
+                        .headers
+                        .containsKey(INTEGRITY_HEADER),
+                )
+                assertEquals(1, captcha.calls)
+            }
         }
 
     @Test
-    fun aRefusalOnAPropertyWithoutTheRequirementDoesNotChangeTheNextSubmit() =
+    fun withoutTheServersWordA428IsStillAnsweredOnceSignedAfresh() =
         runTest(dispatcher) {
             answers(captchaRequired, ok)
             val captcha = FakeCaptchaProvider { "tok" }
-            val api = api(proof = true)
 
-            api.submit(requiresCaptcha = false, captcha)
-            http.requests.clear()
-            api.submit(requiresCaptcha = true, captcha)
+            api(proof = true).submit(requiresCaptcha = true, captcha, proofAccepted = null)
 
-            assertFalse(http.posts().single().has("captchaToken"))
-            assertEquals(1, captcha.calls)
+            assertEquals(2, http.posts().size)
+            assertEquals(2, captcha.calls)
+            assertEquals(
+                2,
+                http.requests
+                    .map { it.headers[INTEGRITY_HEADER] }
+                    .toSet()
+                    .size,
+            )
         }
+
+    @Test
+    fun captchaProofAcceptedIsReadFromTheConfigAndFalseWhenAbsent() {
+        assertTrue(
+            parsePropertyConfig(JSONObject(Fixtures.configJson(requireCaptcha = true, captchaProofAccepted = true))).captchaProofAccepted,
+        )
+        assertFalse(parsePropertyConfig(JSONObject(Fixtures.configJson(requireCaptcha = true))).captchaProofAccepted)
+    }
 
     @Test
     fun errorCodeIsReadWhenPresentAndNullOtherwise() =

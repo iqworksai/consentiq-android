@@ -450,7 +450,7 @@ internal class ConsentIQEngine(
                     identityToken = identityTokenForSubject,
                     subjectSource = subjectSource,
                 ),
-                loadedConfig.requiresCaptcha(),
+                loadedConfig,
                 { captcha },
                 logger,
             ) ?: return settleFailure(null, CAPTCHA_FAILED_WARNING, decision)

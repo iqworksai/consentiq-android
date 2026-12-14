@@ -21,9 +21,6 @@ public class ConsentIQApiClient(
     // Sent as context.deviceType on a submission that names none of its own.
     internal var deviceType: String? = null
 
-    @Volatile
-    internal var proofRefusedForCaptcha: Boolean = false
-
     public suspend fun getConfig(): PropertyConfig {
         logger.debug("[ConsentIQ] Fetching config for property $propertyKey")
         return parsePropertyConfig(request("GET", "$baseUrl/api/public/config/$propertyKey"))

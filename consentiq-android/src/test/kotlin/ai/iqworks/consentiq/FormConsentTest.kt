@@ -53,7 +53,8 @@ class FormConsentTest {
         deviceType = deviceType,
     )
 
-    private fun captchaConfig(): PropertyConfig = parsePropertyConfig(JSONObject(Fixtures.configJson(requireCaptcha = true)))
+    private fun captchaConfig(proofAccepted: Boolean? = null): PropertyConfig =
+        parsePropertyConfig(JSONObject(Fixtures.configJson(requireCaptcha = true, captchaProofAccepted = proofAccepted)))
 
     private fun configRequests() = http.requests.count { it.method == "GET" && it.url.endsWith(configPath) }
 
@@ -87,7 +88,7 @@ class FormConsentTest {
 
             val result =
                 form(
-                    sharedConfig = captchaConfig(),
+                    sharedConfig = captchaConfig(proofAccepted = true),
                     captcha = captcha,
                     attestation = AppAttestation({ "proof" }, logger),
                     deviceType = DEVICE_TYPE_TABLET,

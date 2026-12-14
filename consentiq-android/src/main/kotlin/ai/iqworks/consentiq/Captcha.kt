@@ -70,22 +70,23 @@ internal val ConsentIQException.isCaptchaFailed: Boolean
     get() = status == 400 && errorCode == "CAPTCHA_FAILED"
 
 /**
- * Sends a submission under the captcha rule. One carrying a Play Integrity proof goes first without a
- * token, even where the property requires a captcha, since ConsentIQ accepts a verified proof in its
- * place; only when it is refused for want of a captcha (400 CAPTCHA_FAILED or 428) is one solved and the
- * submission sent once more. Without a proof, a property that requires a captcha gets its token up front
- * and any other property solves one only on a 428, as before. Returns null, having logged the captcha
- * warning, when a needed challenge fails.
+ * Sends a submission under the captcha rule. Where the property requires a captcha and ConsentIQ does not
+ * say it accepts this app's proof instead, the token is solved up front, as it always was. Otherwise a
+ * submission carrying a Play Integrity proof goes first without a token, and only when it is refused for
+ * want of a captcha (400 CAPTCHA_FAILED or 428) is one solved and the submission sent once more. Without
+ * a proof, a property that requires a captcha gets its token up front and any other property solves one
+ * only on a 428. Returns null, having logged the captcha warning, when a needed challenge fails.
  */
 internal suspend fun ConsentIQApiClient.submitWithCaptcha(
     submission: ConsentSubmission,
-    requiresCaptcha: Boolean,
+    config: PropertyConfig?,
     captcha: () -> CaptchaTokenProvider,
     logger: ConsentIQLogger,
 ): SubmitResult? {
-    // Once ConsentIQ has refused this app's proof in place of the captcha (a server that does not yet
-    // accept it, or no response keys entered), asking again only costs a request and a Play Integrity call.
-    if (requiresCaptcha && proofRefusedForCaptcha) {
+    val requiresCaptcha = config.requiresCaptcha()
+    // Trying the proof first where it cannot stand in would spend a Play Integrity call and a request on
+    // every submit.
+    if (requiresCaptcha && config?.captchaProofAccepted != true) {
         val token = captcha().tokenOrWarn(logger) ?: return null
         return submitAnsweringChallenge(token, captcha, logger) { send(prepare(submission.copy(captchaToken = it))) }
     }
@@ -95,7 +96,6 @@ internal suspend fun ConsentIQApiClient.submitWithCaptcha(
             return send(first)
         } catch (e: ConsentIQException) {
             if (!e.isCaptchaFailed && !e.isCaptchaRequired) throw e
-            if (e.isCaptchaFailed) proofRefusedForCaptcha = true
         }
         val token = captcha().tokenOrWarn(logger) ?: return null
         // A Play Integrity token is spent once and bound to the body, so the retry is signed afresh.
