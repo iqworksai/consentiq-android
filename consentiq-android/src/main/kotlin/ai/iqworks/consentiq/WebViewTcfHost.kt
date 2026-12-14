@@ -177,7 +177,24 @@ private class WebViewTcfPage(
     }
 
     private fun onBack() {
-        if (!released && dialog != null) onEvent(TcfEvent.Back(interacted = view.touched))
+        if (released || dialog == null) return
+        var answered = false
+        lateinit var unanswered: Runnable
+        val onAnswer: (String?) -> Unit = { result ->
+            if (!answered) {
+                answered = true
+                mainHandler.removeCallbacks(unanswered)
+                if (!released && dialog != null && !pageSteppedBack(result)) onEvent(TcfEvent.Back(interacted = view.touched))
+            }
+        }
+        // A hung page must not keep Back from leaving the screens.
+        unanswered = Runnable { onAnswer(null) }
+        mainHandler.postDelayed(unanswered, BACK_ANSWER_TIMEOUT_MS)
+        try {
+            view.evaluateJavascript(TCF_BACK_SCRIPT, onAnswer)
+        } catch (e: RuntimeException) {
+            onAnswer(null)
+        }
     }
 
     private fun probeColorScheme() {
@@ -378,6 +395,7 @@ private class WebViewTcfPage(
         const val COLOR_SCHEME_SCRIPT = "window.matchMedia('(prefers-color-scheme: dark)').matches"
         const val HIDDEN_ALPHA = 0.01f
         const val PRESENT_TIMEOUT_MS = 60_000L
+        const val BACK_ANSWER_TIMEOUT_MS = 1_000L
         const val MATCH_PARENT = ViewGroup.LayoutParams.MATCH_PARENT
 
         // The hosted page's own light and dark backgrounds, so nothing flashes around or before it.
@@ -437,6 +455,11 @@ private class WebViewTcfPage(
         }
     }
 }
+
+// An older page has no hook and evaluates to "null", which falls through to the SDK's Back.
+internal const val TCF_BACK_SCRIPT = "window.consentiqTcfBack && window.consentiqTcfBack()"
+
+internal fun pageSteppedBack(result: String?): Boolean = result == "true"
 
 private val SELECT_KEYS =
     setOf(
