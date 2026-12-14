@@ -17,7 +17,7 @@ With Compose (recommended):
 
 ```kotlin
 dependencies {
-    implementation("ai.iqworks:consentiq-android-compose:1.1.0")
+    implementation("ai.iqworks:consentiq-android-compose:1.2.0")
 }
 ```
 
@@ -25,7 +25,7 @@ Core only, if you render your own consent UI:
 
 ```kotlin
 dependencies {
-    implementation("ai.iqworks:consentiq-android:1.1.0")
+    implementation("ai.iqworks:consentiq-android:1.2.0")
 }
 ```
 

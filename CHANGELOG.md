@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 1.2.0
+
+1.0.1 and 1.1.0 were never published. 1.2.0 is the first release after 1.0.0 and also carries their changes.
 
 - Attest first. On a property with "Require CAPTCHA" on whose config says `captchaProofAccepted: true` (ConsentIQ can verify this app's proof in place of the captcha), a submit that carries a Play Integrity proof is sent without a captcha. Only if ConsentIQ refuses it for want of one (`400 CAPTCHA_FAILED` or `428 CAPTCHA_REQUIRED`) does the SDK solve one challenge and send it once more, with a fresh Play Integrity token. Where the config does not say so (a server that predates the field, or a property without the Play Integrity response keys), or no proof can be had (no Play services, the quota spent), the captcha is solved before the first submit, as before. `FormConsent.submit()` follows the same rule. New optional `PropertyConfig.captchaProofAccepted`, `false` when absent.
 - Each submit reports the device it was made on as `context.deviceType`: `tv` when the system is in television mode (Android TV, Google TV, Fire TV), else `tablet` for a smallest screen width of 600dp or more, else `mobile`. The in-app TCF page is given the same value and sends it with the consent it records, so that ConsentIQ can tell TV consents apart. The type is detected once at `ConsentIQ.init`. New optional `ConsentSubmission.context` (`ConsentContext`) and the `DEVICE_TYPE_MOBILE`, `DEVICE_TYPE_TABLET` and `DEVICE_TYPE_TV` constants; a submission that names its own `deviceType` keeps it.
