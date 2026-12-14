@@ -9,6 +9,8 @@ Two artifacts are published to Maven Central:
 
 Requirements: minSdk 24, Kotlin 2.x, Jetpack Compose with Material 3 for the Compose module.
 
+Runs on phones, tablets, Android TV, Google TV and Fire TV. The TCF screens work with a TV remote.
+
 ## Install
 
 With Compose (recommended):
@@ -77,7 +79,7 @@ fun AnalyticsBanner() {
 
 On the first launch the SDK generates a subject id, loads the property configuration, finds no consent, and shows the sheet. On later launches it restores the consent stored on the server (or the local cache when the device is offline) and shows nothing.
 
-The `example/` module is a complete app wired this way.
+The `example/` module is a complete app wired this way. It also installs on Android TV, Google TV and Fire TV, with a launcher banner.
 
 ## One property per platform
 
@@ -164,7 +166,7 @@ When TCF is on for the property in the ConsentIQ dashboard, the SDK acts as the 
 - At start-up it writes `IABTCF_CmpSdkID` and `IABTCF_CmpSdkVersion` to the app's default `SharedPreferences` (`<package>_preferences`, the file `PreferenceManager.getDefaultSharedPreferences` returns), where vendor SDKs read them.
 - Where GDPR does not apply to the visitor, it writes `IABTCF_gdprApplies = 0` and the category sheet runs as usual.
 - Otherwise ConsentIQ's TCF screens replace the sheet. The SDK loads them in a hidden web view from your `apiUrl` and shows them full-screen only when the visitor has to answer: first launch, a changed vendor list or policy version, or the re-prompt period running out. On a decision it writes every `IABTCF_*` key (numbers as `Int`, strings as `String`), removes `IABTCF_PublisherRestrictions{1..11}` keys and Google's Additional Consent string `IABTCF_AddtlConsent` when the decision no longer has them, and applies the category choices to `state` and the callbacks. The screens record the consent with ConsentIQ themselves, so the SDK does not submit it again.
-- System back is ignored on a first prompt and closes re-opened screens. If the visitor had tapped the screens, the SDK hides them and waits up to 10 seconds for a choice already on its way before giving up.
+- System back is ignored on a first prompt and closes re-opened screens. If the visitor had tapped the screens, or pressed select on a TV remote, D-pad or keyboard, the SDK hides them and waits up to 10 seconds for a choice already on its way before giving up.
 - An open requested while the screens are already running is kept and runs as soon as they finish.
 - `resetConsent()`, and consent the server reports as expired, remove the decision's `IABTCF_*` keys (all but `IABTCF_CmpSdkID`, `IABTCF_CmpSdkVersion` and `IABTCF_gdprApplies`), so the next start asks again. If TCF is turned off for the property, the next start removes every `IABTCF_*` key the SDK wrote. Keys written by another CMP are never touched.
 - Vendor privacy links open in the system browser.

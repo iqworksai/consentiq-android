@@ -15,6 +15,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.ContextThemeWrapper
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -335,6 +336,13 @@ private class WebViewTcfPage(
             if (event.actionMasked == MotionEvent.ACTION_UP) touched = true
             return super.dispatchTouchEvent(event)
         }
+
+        // A TV remote or keyboard selects with a key, never a touch.
+        override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+            if (!interactive) return false
+            if (isSelectKeyUp(event.action, event.keyCode)) touched = true
+            return super.dispatchKeyEvent(event)
+        }
     }
 
     private object SystemBarPadding : View.OnApplyWindowInsetsListener {
@@ -429,3 +437,17 @@ private class WebViewTcfPage(
         }
     }
 }
+
+private val SELECT_KEYS =
+    setOf(
+        KeyEvent.KEYCODE_DPAD_CENTER,
+        KeyEvent.KEYCODE_ENTER,
+        KeyEvent.KEYCODE_NUMPAD_ENTER,
+        KeyEvent.KEYCODE_SPACE,
+        KeyEvent.KEYCODE_BUTTON_A,
+    )
+
+internal fun isSelectKeyUp(
+    action: Int,
+    keyCode: Int,
+): Boolean = action == KeyEvent.ACTION_UP && keyCode in SELECT_KEYS
