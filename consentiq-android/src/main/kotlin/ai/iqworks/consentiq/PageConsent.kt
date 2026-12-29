@@ -85,13 +85,15 @@ public class PageConsent internal constructor(
      * Records [identifier]'s consent to [page]. [consents] maps item ids to the person's choice; an item
      * left out is not granted, and every required item must be granted. [noticeOpenedAtMillis] is when
      * the person opened the privacy notice ([System.currentTimeMillis]), required when the page says the
-     * notice must be opened.
+     * notice must be opened. [phoneCountry] is the ISO 3166 alpha-2 country of a phone number typed
+     * without `+`; show it to the person, since ConsentIQ reads it before the organization's country.
      */
     public suspend fun submit(
         page: ConsentPage,
         identifier: String,
         consents: Map<String, Boolean>,
         noticeOpenedAtMillis: Long? = null,
+        phoneCountry: String? = page.defaultCountry,
     ): RecordedPageConsent {
         requireDrawnNatively(page)
         val person = checkedIdentifier(page, identifier)
@@ -106,20 +108,28 @@ public class PageConsent internal constructor(
             throw PageConsentException(PageConsentException.REQUIRED_CONSENT_MISSING, "Every required item must be granted")
         }
         val openedMsAgo = noticeOpenedAtMillis?.let { (clock() - it).coerceAtLeast(0L) }
-        return record(page, person, chosen, refusal = false, noticeOpenedMsAgo = openedMsAgo)
+        return record(page, person, chosen, refusal = false, noticeOpenedMsAgo = openedMsAgo, phoneCountry = phoneCountry)
     }
 
     /** Records that [identifier] refused [page]: every item off. Only on a page that records refusals. */
     public suspend fun refuse(
         page: ConsentPage,
         identifier: String,
+        phoneCountry: String? = page.defaultCountry,
     ): RecordedPageConsent {
         requireDrawnNatively(page)
         if (!page.recordRefusals) {
             throw PageConsentException(PageConsentException.REFUSALS_NOT_RECORDED, "This consent page does not record refusals")
         }
         val person = checkedIdentifier(page, identifier)
-        return record(page, person, page.items.associate { it.id to false }, refusal = true, noticeOpenedMsAgo = null)
+        return record(
+            page,
+            person,
+            page.items.associate { it.id to false },
+            refusal = true,
+            noticeOpenedMsAgo = null,
+            phoneCountry = phoneCountry,
+        )
     }
 
     @JvmOverloads
@@ -134,14 +144,17 @@ public class PageConsent internal constructor(
         identifier: String,
         consents: Map<String, Boolean>,
         noticeOpenedAtMillis: Long? = null,
+        phoneCountry: String? = page.defaultCountry,
         callback: PageConsentCallback<RecordedPageConsent>,
-    ): Job = deliver(callback) { submit(page, identifier, consents, noticeOpenedAtMillis) }
+    ): Job = deliver(callback) { submit(page, identifier, consents, noticeOpenedAtMillis, phoneCountry) }
 
+    @JvmOverloads
     public fun refuseAsync(
         page: ConsentPage,
         identifier: String,
+        phoneCountry: String? = page.defaultCountry,
         callback: PageConsentCallback<RecordedPageConsent>,
-    ): Job = deliver(callback) { refuse(page, identifier) }
+    ): Job = deliver(callback) { refuse(page, identifier, phoneCountry) }
 
     private fun <T> deliver(
         callback: PageConsentCallback<T>,
@@ -185,13 +198,14 @@ public class PageConsent internal constructor(
         consents: Map<String, Boolean>,
         refusal: Boolean,
         noticeOpenedMsAgo: Long?,
+        phoneCountry: String?,
     ): RecordedPageConsent {
         val nonce = newNonce()
         val device = deviceType()
         val proof = attestation()
 
         fun body(captchaToken: String?) =
-            collectBody(page, identifier, consents, refusal, nonce, noticeOpenedMsAgo, captchaToken, identityToken, device)
+            collectBody(page, identifier, phoneCountry, consents, refusal, nonce, noticeOpenedMsAgo, captchaToken, identityToken, device)
 
         val firstBody = body(if (page.requireCaptcha) solveCaptcha(page) else null)
         val firstHeaders = proof?.headers(firstBody).orEmpty()

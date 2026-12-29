@@ -137,6 +137,17 @@ class PageConsentTest {
         assertTrue(page.recordRefusals)
         assertTrue(page.requireCaptcha)
         assertTrue(page.isRtl)
+        assertEquals(PageIdentifierFieldMode.EDITABLE, page.identifierFieldMode)
+    }
+
+    @Test
+    fun theIdentifierFieldModeIsRead() {
+        fun mode(value: String) = page { getJSONObject("branding").getJSONObject("presentation").put("identifierFieldMode", value) }
+
+        assertEquals(PageIdentifierFieldMode.READONLY, mode("readonly").identifierFieldMode)
+        assertEquals(PageIdentifierFieldMode.HIDDEN, mode("hidden").identifierFieldMode)
+        assertEquals(PageIdentifierFieldMode.EDITABLE, mode("editable").identifierFieldMode)
+        assertEquals(PageIdentifierFieldMode.EDITABLE, mode("something-new").identifierFieldMode)
     }
 
     @Test
@@ -345,6 +356,24 @@ class PageConsentTest {
             assertEquals("+91 98765 43210", international.getString("phone"))
             assertFalse(international.has("phoneCountry"))
             assertFalse(noCountry.has("phoneCountry"))
+        }
+
+    @Test
+    fun theCountryTheAppGivesIsSentInPlaceOfTheDefault() =
+        runTest(dispatcher) {
+            http.on("POST", "/api/public/collect", body = RECORDED)
+            val page = phonePage(defaultCountry = "IN").copy(recordRefusals = true)
+
+            client().submit(page, "020 7946 0000", allItems(), phoneCountry = "gb")
+            client().submit(page, "020 7946 0000", allItems(), phoneCountry = null)
+            client().refuse(page, "020 7946 0000", phoneCountry = "AE")
+            client().submit(page, "020 7946 0000", allItems(), phoneCountry = "Britain")
+
+            val (chosen, none, refused, malformed) = http.posts()
+            assertEquals("GB", chosen.getString("phoneCountry"))
+            assertFalse(none.has("phoneCountry"))
+            assertEquals("AE", refused.getString("phoneCountry"))
+            assertFalse(malformed.has("phoneCountry"))
         }
 
     @Test

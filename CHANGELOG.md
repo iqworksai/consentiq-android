@@ -11,6 +11,11 @@
 - `load` asks for a language by its base code, the one the app names or else the device's (where the page follows the device), and loads the page's default language when the page does not offer it.
 - The form counts the privacy notice as opened only once the system opened the link. Where no browser can open the notice or the hosted page (a TV or Fire TV without one), the form shows the link as selectable text and reports the new code `browser_unavailable` to `onError`.
 - The form keeps its choices, the notice open time and a recorded consent across rotation and activity recreation, opens the hosted page by itself only once per token, and never returns to the form after recording.
+- The form pre-grants nothing, required items included: every item starts off, and Accept with a required item off shows `errTickRequired` and sends nothing. The switches are locked while a submit is in flight.
+- A phone page has a country picker, starting at the page's `defaultCountry`; the chosen country is sent as `phoneCountry` only for a number without `+`. `submit`, `refuse`, `submitAsync` and `refuseAsync` take an optional `phoneCountry`, defaulting to the page's `defaultCountry`.
+- The page's identifier field mode is honored for an identifier the app passes: read-only locks the field, hidden leaves it out. New `ConsentPage.identifierFieldMode` (`PageIdentifierFieldMode`).
+- A different token, API URL, identifier or identity token starts the form over, so one person never sees another's choices or thank-you text.
+- On a TV (television mode) the form never opens a link, as Android TV's browser stub accepts every link and opens nothing. It shows the notice or hosted page link as text, never counts the notice as opened, and on a page that requires the notice also shows the hosted page's link to consent on a phone.
 
 ## 1.2.0
 

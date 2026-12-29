@@ -2,10 +2,17 @@ package ai.iqworks.consentiq
 
 import org.json.JSONObject
 import java.net.URLEncoder
+import java.util.Locale
 
 public enum class PageIdentifierType {
     EMAIL,
     PHONE,
+}
+
+public enum class PageIdentifierFieldMode {
+    EDITABLE,
+    READONLY,
+    HIDDEN,
 }
 
 public data class PageLanguage(
@@ -47,6 +54,8 @@ public data class ConsentPage(
     val hostedPageUrl: String,
     // Why this page must be completed on the hosted page; empty when it can be drawn natively.
     val hostedPageReasons: List<String>,
+    // How the form shows an identifier the app passed in; without one the field is always editable.
+    val identifierFieldMode: PageIdentifierFieldMode = PageIdentifierFieldMode.EDITABLE,
 ) {
     val requiresHostedPage: Boolean
         get() = hostedPageReasons.isNotEmpty()
@@ -155,6 +164,12 @@ internal fun parseConsentPage(
         labels = stringValues(content.objectOrNull("ui")),
         hostedPageUrl = hostedPageUrl(baseUrl, token, language),
         hostedPageReasons = reasons,
+        identifierFieldMode =
+            when (presentation.stringOrNull("identifierFieldMode")) {
+                "readonly" -> PageIdentifierFieldMode.READONLY
+                "hidden" -> PageIdentifierFieldMode.HIDDEN
+                else -> PageIdentifierFieldMode.EDITABLE
+            },
     )
 }
 
@@ -216,6 +231,7 @@ internal fun isValidPageIdentifier(
 internal fun collectBody(
     page: ConsentPage,
     identifier: String,
+    phoneCountry: String?,
     consents: Map<String, Boolean>,
     refusal: Boolean,
     nonce: String,
@@ -228,7 +244,8 @@ internal fun collectBody(
     json.put("token", page.token)
     if (page.identifierType == PageIdentifierType.PHONE) {
         json.put("phone", identifier)
-        if (!identifier.startsWith("+") && page.defaultCountry != null) json.put("phoneCountry", page.defaultCountry)
+        val country = phoneCountry?.trim()?.uppercase(Locale.ROOT)?.takeIf { it.length == 2 }
+        if (!identifier.startsWith("+") && country != null) json.put("phoneCountry", country)
     } else {
         json.put("email", identifier)
     }

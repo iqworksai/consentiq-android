@@ -164,7 +164,12 @@ Call `ConsentIQ.init` first: when ConsentIQ asks for a captcha, it is drawn in t
 
 ### Ready-made form
 
-`PageConsentForm` (Compose) loads the page and draws the company name and logo, the intro, each item with a switch (required items are on, locked and tagged with the page's own label), the statement, the privacy notice link, the email or phone field, Accept, and Reject when the page records refusals. Every word comes from the page in its language, right-to-left where the language is, with the page's brand color. Once recorded it shows the page's thank-you text. Choices, the notice open time and a recorded consent are kept across rotation and activity recreation, so a recorded consent never returns to the form.
+`PageConsentForm` (Compose) loads the page and draws the company name and logo, the intro, each item with a switch tagged with the page's own required or optional label, the statement, the privacy notice link, the email or phone field (with a country picker on a phone page), Accept, and Reject when the page records refusals. Every word comes from the page in its language, right-to-left where the language is, with the page's brand color. Once recorded it shows the page's thank-you text.
+
+- Nothing is pre-granted, required items included: every switch starts off, and Accept with a required item off shows the page's `errTickRequired` text and sends nothing. The switches and buttons are locked while a submit is in flight, so the screen always shows the choice being recorded.
+- On a phone page the country picker starts at the page's `defaultCountry` (the visitor's IP country) and can be changed; the chosen country goes as `phoneCountry` only for a number typed without `+`.
+- An `identifier` you pass is shown locked or not shown at all when the page's identifier field mode is read-only or hidden; without one the field is always editable.
+- Choices, the notice open time and a recorded consent are kept across rotation and activity recreation, so a recorded consent never returns to the form. A different `token`, `apiUrl`, `identifier` or `identityToken` starts the form over for the new person; a different `language` keeps the choices.
 
 ```kotlin
 PageConsentForm(
@@ -219,7 +224,7 @@ val recorded =
 
 `load` asks for a language by its base code (`hi-IN` asks for `hi`): the one you name, or else the device's language when the page follows the device. When the page does not offer that language, or does not follow the device and you named none, the page is loaded in its default language.
 
-`submit` sends every item: those you leave out of `consents` as not granted. `refuse(page, identifier)` records a refusal, every item off, and only on a page with `recordRefusals`; on any other page Reject records nothing, so close the form instead. A phone number is sent as typed, with the page's `defaultCountry` when it has no `+`.
+`submit` sends every item: those you leave out of `consents` as not granted. `refuse(page, identifier)` records a refusal, every item off, and only on a page with `recordRefusals`; on any other page Reject records nothing, so close the form instead. A phone number is sent as typed, with `phoneCountry` (an ISO 3166 alpha-2 code) when it has no `+`. `submit` and `refuse` take `phoneCountry` and default it to the page's `defaultCountry`, the visitor's IP country; ConsentIQ reads it before your organization's country, so show the person the country you send.
 
 From Java, `loadAsync`, `submitAsync` and `refuseAsync` take a `PageConsentCallback` and answer on the main thread:
 
@@ -240,11 +245,11 @@ consent.loadAsync(new PageConsentCallback<ConsentPage>() {
 
 ### The privacy notice
 
-When a page has "require the privacy notice to be opened" on (`requireNoticeView`), ConsentIQ does not check it for an app, so the SDK does: `submit` without `noticeOpenedAtMillis` fails with `notice_not_opened`, and the form keeps Accept off until the notice link has been opened. The form takes the open time only once the system has opened the link. Where nothing can open it (a TV or Fire TV without a browser), the notice stays unopened, the form shows the link as selectable text to open on another device (and, on a page that requires the notice, the hosted page's link to give consent there), and `onError` receives `browser_unavailable`. Pass the time the person opened the notice, from `System.currentTimeMillis()`; it is recorded as how long before the consent the notice was opened.
+When a page has "require the privacy notice to be opened" on (`requireNoticeView`), ConsentIQ does not check it for an app, so the SDK does: `submit` without `noticeOpenedAtMillis` fails with `notice_not_opened`, and the form keeps Accept off until the notice link has been opened. The form takes the open time only once the system has opened the link. On a TV (television mode: Android TV, Google TV, Fire TV) the form never opens a link, since Android TV's browser stub accepts every web link and opens nothing: it shows the notice link as text to open on a phone, never counts that as opening the notice, and on a page that requires the notice also shows the hosted page's link, so the person reads the notice and consents on their phone. Elsewhere, where nothing can open the link, the notice stays unopened, the form shows the link as selectable text to open on another device (and, on a page that requires the notice, the hosted page's link to give consent there), and `onError` receives `browser_unavailable`. Pass the time the person opened the notice, from `System.currentTimeMillis()`; it is recorded as how long before the consent the notice was opened.
 
 ### Pages that open on the hosted page
 
-This version draws adult consent for the page's email or phone. Where a page needs more, `requiresHostedPage` is true, `hostedPageReasons` says why, and `hostedPageUrl` is the hosted page in the loaded language. `PageConsentForm` opens it once by itself in the system browser, or hands it to `onHostedPage` when you pass one, and offers a button to open it again. Where no browser can open it, the form shows the link as selectable text and `onError` receives `browser_unavailable`; `submit` and `refuse` refuse such a page with `hosted_page_required`, so your own form cannot record adult consent on it.
+This version draws adult consent for the page's email or phone. Where a page needs more, `requiresHostedPage` is true, `hostedPageReasons` says why, and `hostedPageUrl` is the hosted page in the loaded language. `PageConsentForm` opens it once by itself in the system browser, or hands it to `onHostedPage` when you pass one, and offers a button to open it again. On a TV the form never opens it and shows the link as text instead. Where no browser can open it, the form shows the link as selectable text and `onError` receives `browser_unavailable`; `submit` and `refuse` refuse such a page with `hosted_page_required`, so your own form cannot record adult consent on it.
 
 | Reason | When |
 | --- | --- |

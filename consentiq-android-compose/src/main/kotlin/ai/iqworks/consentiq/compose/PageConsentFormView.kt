@@ -13,6 +13,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.AbstractComposeView
+import androidx.compose.ui.platform.LocalConfiguration
 
 /**
  * [PageConsentForm] as a View, for Java and XML layouts. Set the token (and anything else) with the
@@ -60,6 +61,7 @@ public class PageConsentFormView
         @Composable
         override fun Content() {
             val token = tokenState ?: return
+            val television = isTelevisionUiMode(LocalConfiguration.current.uiMode)
             PageConsentFormContent(
                 token = token,
                 apiUrl = apiUrlState,
@@ -68,7 +70,9 @@ public class PageConsentFormView
                 identityToken = identityTokenState,
                 onRecorded = { listener?.onRecorded(it) },
                 onError = { listener?.onError(it) },
-                openHostedPage = { url -> listener?.onHostedPage(url) == true || tryOpenUrl(context, url) },
+                openHostedPage = { url ->
+                    if (listener?.onHostedPage(url) == true) LinkOutcome.OPENED else openLink(television) { tryOpenUrl(context, url) }
+                },
                 modifier = Modifier.verticalScroll(rememberScrollState()),
             )
         }

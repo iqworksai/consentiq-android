@@ -5,8 +5,10 @@ import ai.iqworks.consentiq.DEFAULT_API_URL
 import ai.iqworks.consentiq.PageConsent
 import ai.iqworks.consentiq.PageConsentException
 import ai.iqworks.consentiq.PageConsentItem
+import ai.iqworks.consentiq.PageIdentifierFieldMode
 import ai.iqworks.consentiq.PageIdentifierType
 import ai.iqworks.consentiq.RecordedPageConsent
+import android.content.res.Configuration
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
@@ -14,6 +16,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -25,6 +28,8 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -50,6 +55,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
@@ -66,6 +72,8 @@ import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.text.Collator
+import java.util.Locale
 
 /**
  * A ready-made page consent form. Loads the consent page for [token] and draws its items, privacy
@@ -90,6 +98,7 @@ public fun PageConsentForm(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val television = isTelevisionUiMode(LocalConfiguration.current.uiMode)
     PageConsentFormContent(
         token = token,
         apiUrl = apiUrl,
@@ -101,16 +110,16 @@ public fun PageConsentForm(
         openHostedPage = { url ->
             if (onHostedPage != null) {
                 onHostedPage(url)
-                true
+                LinkOutcome.OPENED
             } else {
-                tryOpenUrl(context, url)
+                openLink(television) { tryOpenUrl(context, url) }
             }
         },
         modifier = modifier,
     )
 }
 
-// openHostedPage answers whether the hosted page was opened.
+// openHostedPage answers whether the hosted page was opened, could not be, or is only to be shown (a TV).
 @Composable
 internal fun PageConsentFormContent(
     token: String,
@@ -120,7 +129,7 @@ internal fun PageConsentFormContent(
     identityToken: String?,
     onRecorded: (RecordedPageConsent) -> Unit,
     onError: (PageConsentException) -> Unit,
-    openHostedPage: (String) -> Boolean,
+    openHostedPage: (String) -> LinkOutcome,
     modifier: Modifier,
 ) {
     val consent = remember(token, apiUrl, identityToken) { PageConsent(token, apiUrl, identityToken) }
@@ -129,32 +138,37 @@ internal fun PageConsentFormContent(
     val currentOnRecorded by rememberUpdatedState(onRecorded)
     val currentOnError by rememberUpdatedState(onError)
     val currentOpenHostedPage by rememberUpdatedState(openHostedPage)
+    val television = isTelevisionUiMode(LocalConfiguration.current.uiMode)
 
     var attempt by remember(consent) { mutableIntStateOf(0) }
     var stage by remember(consent) { mutableStateOf<PageFormStage>(PageFormStage.Loading) }
     // Saved across activity recreation, so a recorded consent never returns to the form and the hosted
-    // page opens by itself only once.
-    var savedChoices by rememberSaveable(token) { mutableStateOf(ArrayList<String>()) }
-    var savedRecorded by rememberSaveable(token) { mutableStateOf<ArrayList<String>?>(null) }
-    var hostedOpened by rememberSaveable(token) { mutableStateOf(false) }
-    var hostedUnavailable by rememberSaveable(token) { mutableStateOf(false) }
-    var noticeUnavailable by rememberSaveable(token) { mutableStateOf(false) }
-    var typed by rememberSaveable(token, identifier) { mutableStateOf(identifier.orEmpty()) }
-    var noticeOpenedAt by rememberSaveable(token) { mutableStateOf<Long?>(null) }
-    var submitting by remember(consent) { mutableStateOf(false) }
-    var errorCode by remember(consent) { mutableStateOf<String?>(null) }
+    // page opens by itself only once. Keyed on the person too: another identifier starts the form over.
+    var savedChoices by rememberSaveable(token, apiUrl, identifier, identityToken) { mutableStateOf(ArrayList<String>()) }
+    var savedRecorded by rememberSaveable(token, apiUrl, identifier, identityToken) { mutableStateOf<ArrayList<String>?>(null) }
+    var hostedOpened by rememberSaveable(token, apiUrl, identifier, identityToken) { mutableStateOf(false) }
+    var hostedUnavailable by rememberSaveable(token, apiUrl, identifier, identityToken) { mutableStateOf(false) }
+    var noticeUnavailable by rememberSaveable(token, apiUrl, identifier, identityToken) { mutableStateOf(false) }
+    var typed by rememberSaveable(token, apiUrl, identifier, identityToken) { mutableStateOf(identifier.orEmpty()) }
+    var noticeOpenedAt by rememberSaveable(token, apiUrl, identifier, identityToken) { mutableStateOf<Long?>(null) }
+    var chosenCountry by rememberSaveable(token, apiUrl, identifier, identityToken) { mutableStateOf<String?>(null) }
+    var submitting by remember(consent, identifier) { mutableStateOf(false) }
+    var errorCode by remember(consent, identifier) { mutableStateOf<String?>(null) }
 
     val choices = decodeChoices(savedChoices)
     val recorded = savedRecorded?.let(::decodeRecorded)
 
     fun openHosted(page: ConsentPage) {
         hostedOpened = true
-        hostedUnavailable = !openOrReport(page.hostedPageUrl, currentOpenHostedPage, currentOnError)
+        val outcome = currentOpenHostedPage(page.hostedPageUrl)
+        hostedUnavailable = outcome != LinkOutcome.OPENED
+        reportLink(outcome, currentOnError)
     }
 
     LaunchedEffect(consent, language, attempt) {
+        if (savedRecorded != null && stage is PageFormStage.Loaded) return@LaunchedEffect
         stage = PageFormStage.Loading
-        stage =
+        val next =
             try {
                 val page = consent.load(language)
                 if (page.requiresHostedPage && savedRecorded == null && !hostedOpened) openHosted(page)
@@ -163,6 +177,7 @@ internal fun PageConsentFormContent(
                 if (savedRecorded == null) currentOnError(e)
                 PageFormStage.Failed(e)
             }
+        stage = next
     }
 
     fun record(
@@ -176,9 +191,15 @@ internal fun PageConsentFormContent(
             try {
                 val result =
                     if (refusal) {
-                        consent.refuse(page, typed)
+                        consent.refuse(page, typed, sentPhoneCountry(page, identifier, chosenCountry))
                     } else {
-                        consent.submit(page, typed, pageChoices(page, choices), noticeOpenedAt)
+                        consent.submit(
+                            page,
+                            typed,
+                            pageChoices(page, choices),
+                            noticeOpenedAt,
+                            sentPhoneCountry(page, identifier, chosenCountry),
+                        )
                     }
                 savedRecorded = encodeRecorded(result)
                 currentOnRecorded(result)
@@ -236,10 +257,16 @@ internal fun PageConsentFormContent(
                                     typed = it
                                     if (errorCode == PageConsentException.INVALID_IDENTIFIER) errorCode = null
                                 },
+                                fieldMode = identifierFieldShown(page.identifierFieldMode, identifier),
+                                country = chosenCountry ?: initialPhoneCountry(page.defaultCountry),
+                                onCountry = { chosenCountry = it },
                                 noticeOpened = noticeOpenedAt != null,
-                                noticeUnavailable = noticeUnavailable,
+                                showNoticeLink = noticeUnavailable || television,
+                                television = television,
                                 onOpenNotice = { url ->
-                                    val opened = openOrReport(url, { tryOpenUrl(context, it) }, currentOnError)
+                                    val outcome = openLink(television) { tryOpenUrl(context, url) }
+                                    reportLink(outcome, currentOnError)
+                                    val opened = outcome == LinkOutcome.OPENED
                                     noticeOpenedAt = noticeOpenedAfter(opened, noticeOpenedAt, System.currentTimeMillis())
                                     noticeUnavailable = !opened
                                     if (opened && errorCode == PageConsentException.NOTICE_NOT_OPENED) errorCode = null
@@ -330,8 +357,12 @@ private fun PageFormBody(
     onChoice: (String, Boolean) -> Unit,
     typed: String,
     onTyped: (String) -> Unit,
+    fieldMode: PageIdentifierFieldMode,
+    country: String?,
+    onCountry: (String) -> Unit,
     noticeOpened: Boolean,
-    noticeUnavailable: Boolean,
+    showNoticeLink: Boolean,
+    television: Boolean,
     onOpenNotice: (String) -> Unit,
     submitting: Boolean,
     errorCode: String?,
@@ -352,6 +383,7 @@ private fun PageFormBody(
             tag = itemTag(item, labels),
             dataLabel = pageLabel(labels, "dataItems"),
             checked = choices[item.id] == true,
+            enabled = !submitting,
             brand = brand,
             onCheckedChange = { onChoice(item.id, it) },
         )
@@ -365,8 +397,12 @@ private fun PageFormBody(
         val noticeLink = withLangParam(url, page.language) ?: url
         Spacer(Modifier.height(4.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = { onOpenNotice(noticeLink) }, contentPadding = PaddingValues(0.dp)) {
-                Text(text = pageLabel(labels, "viewNotice"), color = brand, textDecoration = TextDecoration.Underline)
+            if (television) {
+                Text(text = pageLabel(labels, "viewNotice"), style = MaterialTheme.typography.bodyMedium)
+            } else {
+                TextButton(onClick = { onOpenNotice(noticeLink) }, contentPadding = PaddingValues(0.dp)) {
+                    Text(text = pageLabel(labels, "viewNotice"), color = brand, textDecoration = TextDecoration.Underline)
+                }
             }
             if (page.requireNoticeView && !noticeOpened) {
                 Spacer(Modifier.width(8.dp))
@@ -377,29 +413,22 @@ private fun PageFormBody(
                 )
             }
         }
-        if (noticeUnavailable) {
+        if (showNoticeLink) {
             ShownLink(LINK_UNAVAILABLE, noticeLink)
             // Without the notice opened here the form cannot record, so the person can finish elsewhere.
             if (page.requireNoticeView) ShownLink(FINISH_ELSEWHERE, page.hostedPageUrl)
         }
     }
     Spacer(Modifier.height(12.dp))
-    OutlinedTextField(
-        value = typed,
-        onValueChange = onTyped,
-        modifier = Modifier.fillMaxWidth(),
-        enabled = !submitting,
-        singleLine = true,
-        label = { Text(pageLabel(labels, if (isPhone) "phone" else "email")) },
-        placeholder = { Text(pageLabel(labels, if (isPhone) "phonePlaceholder" else "emailPlaceholder")) },
-        isError = errorCode == PageConsentException.INVALID_IDENTIFIER,
-        keyboardOptions =
-            KeyboardOptions(
-                keyboardType = if (isPhone) KeyboardType.Phone else KeyboardType.Email,
-                imeAction = ImeAction.Done,
-            ),
-        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = brand, focusedLabelColor = brand, cursorColor = brand),
-    )
+    if (fieldMode != PageIdentifierFieldMode.HIDDEN) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (isPhone) {
+                CountryPicker(selected = country, language = page.language, enabled = !submitting, onSelect = onCountry)
+                Spacer(Modifier.width(8.dp))
+            }
+            IdentifierField(page, brand, typed, onTyped, readOnly = fieldMode == PageIdentifierFieldMode.READONLY, submitting, errorCode)
+        }
+    }
     if (errorCode != null) {
         Spacer(Modifier.height(8.dp))
         Text(
@@ -432,11 +461,70 @@ private fun PageFormBody(
 }
 
 @Composable
+private fun RowScope.IdentifierField(
+    page: ConsentPage,
+    brand: Color,
+    typed: String,
+    onTyped: (String) -> Unit,
+    readOnly: Boolean,
+    submitting: Boolean,
+    errorCode: String?,
+) {
+    val labels = page.labels
+    val isPhone = page.identifierType == PageIdentifierType.PHONE
+    OutlinedTextField(
+        value = typed,
+        onValueChange = { if (!readOnly) onTyped(it) },
+        modifier = Modifier.weight(1f),
+        enabled = !submitting,
+        readOnly = readOnly,
+        singleLine = true,
+        label = { Text(pageLabel(labels, if (isPhone) "phone" else "email")) },
+        placeholder = { Text(pageLabel(labels, if (isPhone) "phonePlaceholder" else "emailPlaceholder")) },
+        isError = errorCode == PageConsentException.INVALID_IDENTIFIER,
+        keyboardOptions =
+            KeyboardOptions(
+                keyboardType = if (isPhone) KeyboardType.Phone else KeyboardType.Email,
+                imeAction = ImeAction.Done,
+            ),
+        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = brand, focusedLabelColor = brand, cursorColor = brand),
+    )
+}
+
+@Composable
+private fun CountryPicker(
+    selected: String?,
+    language: String,
+    enabled: Boolean,
+    onSelect: (String) -> Unit,
+) {
+    val countries = remember(language) { phoneCountries(Locale.forLanguageTag(language)) }
+    var open by remember { mutableStateOf(false) }
+    Box {
+        OutlinedButton(onClick = { open = true }, enabled = enabled, contentPadding = PaddingValues(horizontal = 12.dp)) {
+            Text(selected ?: COUNTRY)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            countries.forEach { (code, name) ->
+                DropdownMenuItem(
+                    text = { Text("$name ($code)") },
+                    onClick = {
+                        onSelect(code)
+                        open = false
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun ItemRow(
     item: PageConsentItem,
     tag: String?,
     dataLabel: String,
     checked: Boolean,
+    enabled: Boolean,
     brand: Color,
     onCheckedChange: (Boolean) -> Unit,
 ) {
@@ -464,7 +552,7 @@ private fun ItemRow(
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
-            enabled = !item.isRequired,
+            enabled = enabled,
             colors = SwitchDefaults.colors(checkedTrackColor = brand, disabledCheckedTrackColor = brand.copy(alpha = 0.5f)),
         )
     }
@@ -541,6 +629,7 @@ private const val HOSTED_PAGE_MESSAGE = "This consent continues on the consent p
 private const val OPEN_HOSTED_PAGE = "Open consent page"
 private const val LINK_UNAVAILABLE = "This device cannot open the link. Open it on another device:"
 private const val FINISH_ELSEWHERE = "Or give your consent on another device:"
+private const val COUNTRY = "Country"
 
 // English for a page whose server predates a label; the server's own wording always wins.
 internal val PAGE_DEFAULT_LABELS: Map<String, String> =
@@ -606,11 +695,11 @@ internal fun canSubmitPage(
     submitting: Boolean,
 ): Boolean = !submitting && (!page.requireNoticeView || noticeOpened)
 
-// Required items are always on: their switch is locked.
+// Affirmative consent: every item, required ones included, starts off until the person turns it on.
 internal fun pageChoices(
     page: ConsentPage,
     choices: Map<String, Boolean>,
-): Map<String, Boolean> = page.items.associate { it.id to (it.isRequired || choices[it.id] == true) }
+): Map<String, Boolean> = page.items.associate { it.id to (choices[it.id] == true) }
 
 internal fun itemTag(
     item: PageConsentItem,
@@ -622,12 +711,67 @@ internal fun contentColorOn(color: Color): Color = if (isLightBackground(color))
 internal fun browserUnavailable(): PageConsentException =
     PageConsentException(PageConsentException.BROWSER_UNAVAILABLE, "No app on this device can open the link")
 
-// Reports browser_unavailable when the link could not be opened, and answers whether it was.
-internal fun openOrReport(
-    url: String,
-    open: (String) -> Boolean,
+internal enum class LinkOutcome {
+    OPENED,
+    UNAVAILABLE,
+
+    // A TV: shown as text for another device, never opened.
+    SHOWN,
+}
+
+// Android TV ships a browser stub that accepts every web link and opens nothing, so a TV never opens one.
+internal fun openLink(
+    television: Boolean,
+    open: () -> Boolean,
+): LinkOutcome =
+    when {
+        television -> LinkOutcome.SHOWN
+        open() -> LinkOutcome.OPENED
+        else -> LinkOutcome.UNAVAILABLE
+    }
+
+internal fun reportLink(
+    outcome: LinkOutcome,
     onError: (PageConsentException) -> Unit,
-): Boolean = open(url).also { opened -> if (!opened) onError(browserUnavailable()) }
+) {
+    if (outcome == LinkOutcome.UNAVAILABLE) onError(browserUnavailable())
+}
+
+internal fun isTelevisionUiMode(uiMode: Int): Boolean = uiMode and Configuration.UI_MODE_TYPE_MASK == Configuration.UI_MODE_TYPE_TELEVISION
+
+// Without an identifier from the app there is nothing to lock or hide.
+internal fun identifierFieldShown(
+    mode: PageIdentifierFieldMode,
+    identifier: String?,
+): PageIdentifierFieldMode = if (identifier.isNullOrBlank()) PageIdentifierFieldMode.EDITABLE else mode
+
+internal fun phoneCountries(locale: Locale): List<Pair<String, String>> {
+    val collator = Collator.getInstance(locale)
+    return Locale
+        .getISOCountries()
+        .map { code ->
+            code to
+                Locale
+                    .Builder()
+                    .setRegion(code)
+                    .build()
+                    .getDisplayCountry(locale)
+        }.sortedWith { a, b -> collator.compare(a.second, b.second) }
+}
+
+internal fun initialPhoneCountry(defaultCountry: String?): String? =
+    defaultCountry?.trim()?.uppercase(Locale.ROOT)?.takeIf { it in Locale.getISOCountries() }
+
+// Only a country the person could see and change is sent; a hidden field shows no picker.
+internal fun sentPhoneCountry(
+    page: ConsentPage,
+    identifier: String?,
+    chosen: String?,
+): String? {
+    if (page.identifierType != PageIdentifierType.PHONE) return null
+    if (identifierFieldShown(page.identifierFieldMode, identifier) == PageIdentifierFieldMode.HIDDEN) return null
+    return chosen ?: initialPhoneCountry(page.defaultCountry)
+}
 
 // The notice counts as opened only once the system has shown it, and keeps its first open time.
 internal fun noticeOpenedAfter(

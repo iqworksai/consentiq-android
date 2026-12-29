@@ -111,6 +111,8 @@ public class JavaApiTest {
         Job c = consent.submitAsync(page, "a@example.com", Collections.singletonMap("item", true), recorded);
         Job d = consent.submitAsync(page, "a@example.com", Collections.emptyMap(), System.currentTimeMillis(), recorded);
         Job e = consent.refuseAsync(page, "a@example.com", recorded);
+        Job f = consent.submitAsync(page, "98765 43210", Collections.emptyMap(), null, "IN", recorded);
+        Job g = consent.refuseAsync(page, "98765 43210", "IN", recorded);
         boolean hosted = page.getRequiresHostedPage();
     }
 }

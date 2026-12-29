@@ -3,14 +3,18 @@ package ai.iqworks.consentiq.compose
 import ai.iqworks.consentiq.ConsentPage
 import ai.iqworks.consentiq.PageConsentException
 import ai.iqworks.consentiq.PageConsentItem
+import ai.iqworks.consentiq.PageIdentifierFieldMode
 import ai.iqworks.consentiq.PageIdentifierType
 import ai.iqworks.consentiq.RecordedPageConsent
+import android.content.res.Configuration
 import androidx.compose.ui.graphics.Color
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.text.Collator
+import java.util.Locale
 
 class PageConsentFormHelpersTest {
     private val required = PageConsentItem("req", "Onboarding", null, emptyList(), isRequired = true)
@@ -73,9 +77,15 @@ class PageConsentFormHelpersTest {
     }
 
     @Test
-    fun requiredItemsAreAlwaysOnAndOthersFollowTheSwitches() {
-        assertEquals(mapOf("req" to true, "opt" to false), pageChoices(page(), emptyMap()))
-        assertEquals(mapOf("req" to true, "opt" to true), pageChoices(page(), mapOf("req" to false, "opt" to true, "gone" to true)))
+    fun nothingIsPreGrantedAndEveryItemFollowsItsSwitch() {
+        assertEquals(mapOf("req" to false, "opt" to false), pageChoices(page(), emptyMap()))
+        assertEquals(mapOf("req" to false, "opt" to true), pageChoices(page(), mapOf("req" to false, "opt" to true, "gone" to true)))
+        assertEquals(mapOf("req" to true, "opt" to false), pageChoices(page(), mapOf("req" to true)))
+    }
+
+    @Test
+    fun aRequiredItemLeftOffShowsTheTickRequiredLabel() {
+        assertEquals("tick", pageErrorMessage(PageConsentException.REQUIRED_CONSENT_MISSING, mapOf("errTickRequired" to "tick"), false))
     }
 
     @Test
@@ -95,14 +105,67 @@ class PageConsentFormHelpersTest {
     @Test
     fun aLinkNothingCanOpenIsReportedAsBrowserUnavailable() {
         val errors = mutableListOf<PageConsentException>()
-        val opened = mutableListOf<String>()
 
-        assertTrue(openOrReport("https://x.test/notice", { opened.add(it) }, { errors += it }))
+        val opened = openLink(television = false) { true }
+        reportLink(opened, { errors += it })
+        assertEquals(LinkOutcome.OPENED, opened)
         assertTrue(errors.isEmpty())
 
-        assertFalse(openOrReport("https://x.test/portal", { false }, { errors += it }))
-        assertEquals(listOf("https://x.test/notice"), opened)
+        val unavailable = openLink(television = false) { false }
+        reportLink(unavailable, { errors += it })
+        assertEquals(LinkOutcome.UNAVAILABLE, unavailable)
         assertEquals(PageConsentException.BROWSER_UNAVAILABLE, errors.single().code)
+    }
+
+    @Test
+    fun aTvNeverOpensALinkAndDoesNotReportIt() {
+        var tried = false
+        val errors = mutableListOf<PageConsentException>()
+
+        val outcome = openLink(television = true) { true.also { tried = true } }
+        reportLink(outcome, { errors += it })
+
+        assertEquals(LinkOutcome.SHOWN, outcome)
+        assertFalse(tried)
+        assertTrue(errors.isEmpty())
+        assertNull(noticeOpenedAfter(outcome == LinkOutcome.OPENED, previous = null, now = 5))
+    }
+
+    @Test
+    fun televisionModeIsReadFromTheUiMode() {
+        assertTrue(isTelevisionUiMode(Configuration.UI_MODE_TYPE_TELEVISION or Configuration.UI_MODE_NIGHT_YES))
+        assertFalse(isTelevisionUiMode(Configuration.UI_MODE_TYPE_NORMAL or Configuration.UI_MODE_NIGHT_NO))
+    }
+
+    @Test
+    fun aPassedIdentifierIsLockedOrHiddenOnlyAsThePageSays() {
+        assertEquals(PageIdentifierFieldMode.READONLY, identifierFieldShown(PageIdentifierFieldMode.READONLY, "a@example.com"))
+        assertEquals(PageIdentifierFieldMode.HIDDEN, identifierFieldShown(PageIdentifierFieldMode.HIDDEN, "a@example.com"))
+        assertEquals(PageIdentifierFieldMode.EDITABLE, identifierFieldShown(PageIdentifierFieldMode.HIDDEN, null))
+        assertEquals(PageIdentifierFieldMode.EDITABLE, identifierFieldShown(PageIdentifierFieldMode.READONLY, " "))
+    }
+
+    @Test
+    fun thePhoneCountryStartsAtTheDefaultAndIsSentOnlyWhereItWasShown() {
+        val phone = page().copy(identifierType = PageIdentifierType.PHONE, defaultCountry = "in")
+
+        assertEquals("IN", initialPhoneCountry("in"))
+        assertNull(initialPhoneCountry("XX"))
+        assertNull(initialPhoneCountry(null))
+        assertEquals("IN", sentPhoneCountry(phone, identifier = null, chosen = null))
+        assertEquals("AE", sentPhoneCountry(phone, identifier = null, chosen = "AE"))
+        assertNull(sentPhoneCountry(phone.copy(identifierFieldMode = PageIdentifierFieldMode.HIDDEN), "98765 43210", "AE"))
+        assertNull(sentPhoneCountry(page(), identifier = null, chosen = "AE"))
+    }
+
+    @Test
+    fun countriesAreListedByNameInThePagesLanguage() {
+        val countries = phoneCountries(Locale.ENGLISH)
+
+        assertTrue(countries.size > 200)
+        assertEquals("India", countries.single { it.first == "IN" }.second)
+        assertEquals(countries.map { it.second }.sortedWith(Collator.getInstance(Locale.ENGLISH)), countries.map { it.second })
+        assertEquals("Allemagne", phoneCountries(Locale.FRENCH).single { it.first == "DE" }.second)
     }
 
     @Test
