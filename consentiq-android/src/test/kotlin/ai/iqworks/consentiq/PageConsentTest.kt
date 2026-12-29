@@ -162,7 +162,7 @@ class PageConsentTest {
 
             assertEquals("en", client(deviceLanguage = "hi").load().language)
             assertEquals(2, http.requests.size)
-            // An explicit language is never second-guessed.
+            // A language the app names wins over the page's choice not to follow the device.
             assertEquals("hi", client().load("hi").language)
         }
 
@@ -184,6 +184,45 @@ class PageConsentTest {
             assertEquals("en", client(deviceLanguage = "fr").load().language)
             assertEquals(1, http.requests.size)
         }
+
+    @Test
+    fun aNamedLanguageThePageDoesNotOfferFallsBackToItsDefault() =
+        runTest(dispatcher) {
+            http.on("GET", "$LOAD_PATH?lang=fr", body = fixtureWith { put("defaultLanguage", "hi") })
+            http.on("GET", "$LOAD_PATH?lang=hi", body = fixtureWith { put("lang", "hi") })
+
+            assertEquals("hi", client().load("fr-CA").language)
+            assertEquals(listOf("?lang=fr", "?lang=hi"), http.requests.map { "?" + it.url.substringAfter('?') })
+        }
+
+    @Test
+    fun aNamedLanguageIsAskedForByItsBaseCode() =
+        runTest(dispatcher) {
+            http.on("GET", "$LOAD_PATH?lang=hi", body = fixtureWith { put("lang", "hi") })
+
+            assertEquals("hi", client(deviceLanguage = "en").load(" hi-IN ").language)
+            assertEquals(1, http.requests.size)
+        }
+
+    @Test
+    fun theLanguageToLoadFollowsTheContract() {
+        fun answer(
+            lang: String,
+            defaultLanguage: String? = "hi",
+            followsDevice: Boolean? = null,
+        ) = JSONObject(fixture).apply {
+            put("lang", lang)
+            put("defaultLanguage", defaultLanguage ?: JSONObject.NULL)
+            followsDevice?.let { getJSONObject("branding").getJSONObject("presentation").put("useBrowserLanguage", it) }
+        }
+
+        assertEquals("ta", pageLanguageFor(answer("ta"), "ta", followsAsked = false))
+        assertEquals("ta", pageLanguageFor(answer("ta", followsDevice = false), "ta", followsAsked = true))
+        assertEquals("hi", pageLanguageFor(answer("ta", followsDevice = false), "ta", followsAsked = false))
+        assertEquals("hi", pageLanguageFor(answer("en"), "fr", followsAsked = true))
+        assertEquals("hi", pageLanguageFor(answer("en"), "fr", followsAsked = false))
+        assertNull(pageLanguageFor(answer("en", defaultLanguage = null), "fr", followsAsked = true))
+    }
 
     @Test
     fun pagesTheSdkDoesNotDrawGoToTheHostedPage() {

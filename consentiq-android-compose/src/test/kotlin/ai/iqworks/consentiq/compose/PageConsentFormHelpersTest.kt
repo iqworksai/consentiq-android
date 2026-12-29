@@ -4,6 +4,7 @@ import ai.iqworks.consentiq.ConsentPage
 import ai.iqworks.consentiq.PageConsentException
 import ai.iqworks.consentiq.PageConsentItem
 import ai.iqworks.consentiq.PageIdentifierType
+import ai.iqworks.consentiq.RecordedPageConsent
 import androidx.compose.ui.graphics.Color
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -89,5 +90,39 @@ class PageConsentFormHelpersTest {
     fun buttonTextContrastsWithTheBrandColor() {
         assertEquals(Color.White, contentColorOn(PAGE_DEFAULT_BRAND))
         assertEquals(Color(0xFF111827), contentColorOn(Color(0xFFFDE68A)))
+    }
+
+    @Test
+    fun aLinkNothingCanOpenIsReportedAsBrowserUnavailable() {
+        val errors = mutableListOf<PageConsentException>()
+        val opened = mutableListOf<String>()
+
+        assertTrue(openOrReport("https://x.test/notice", { opened.add(it) }, { errors += it }))
+        assertTrue(errors.isEmpty())
+
+        assertFalse(openOrReport("https://x.test/portal", { false }, { errors += it }))
+        assertEquals(listOf("https://x.test/notice"), opened)
+        assertEquals(PageConsentException.BROWSER_UNAVAILABLE, errors.single().code)
+    }
+
+    @Test
+    fun theNoticeCountsAsOpenedOnlyOnceItOpenedAndKeepsItsFirstTime() {
+        assertNull(noticeOpenedAfter(opened = false, previous = null, now = 5))
+        assertEquals(5L, noticeOpenedAfter(opened = true, previous = null, now = 5))
+        assertEquals(3L, noticeOpenedAfter(opened = true, previous = 3, now = 5))
+        assertEquals(3L, noticeOpenedAfter(opened = false, previous = 3, now = 5))
+    }
+
+    @Test
+    fun choicesAndARecordedConsentSurviveSaving() {
+        val choices = mapOf("11111111-1111-4111-8111-111111111111" to true, "22222222-2222-4222-8222-222222222222" to false)
+        assertEquals(choices, decodeChoices(encodeChoices(choices)))
+        assertEquals(emptyMap<String, Boolean>(), decodeChoices(encodeChoices(emptyMap())))
+
+        val recorded = RecordedPageConsent("pc-1", "hash-1", choices, isRefusal = false)
+        assertEquals(recorded, decodeRecorded(encodeRecorded(recorded)))
+        val refusal = RecordedPageConsent("pc-2", "", emptyMap(), isRefusal = true)
+        assertEquals(refusal, decodeRecorded(encodeRecorded(refusal)))
+        assertNull(decodeRecorded(listOf("pc-1")))
     }
 }

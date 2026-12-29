@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -70,7 +71,8 @@ import java.net.URL
  * A ready-made page consent form. Loads the consent page for [token] and draws its items, privacy
  * notice link, identifier field and buttons, in the page's language and brand color. A page this form
  * does not draw (a child page, the parent or guardian question, required extra fields) is opened on the
- * hosted page instead: through [onHostedPage] when given, otherwise in the system browser.
+ * hosted page instead: through [onHostedPage] when given, otherwise in the system browser. Where no
+ * browser can open the notice or the hosted page, the form shows the link and reports `browser_unavailable`.
  *
  * [onError] receives every failure, including a mistyped identifier the form also shows inline. The
  * form does not scroll itself; place it in a scrolling container.
@@ -87,40 +89,78 @@ public fun PageConsentForm(
     onHostedPage: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
+    PageConsentFormContent(
+        token = token,
+        apiUrl = apiUrl,
+        language = language,
+        identifier = identifier,
+        identityToken = identityToken,
+        onRecorded = onRecorded,
+        onError = onError,
+        openHostedPage = { url ->
+            if (onHostedPage != null) {
+                onHostedPage(url)
+                true
+            } else {
+                tryOpenUrl(context, url)
+            }
+        },
+        modifier = modifier,
+    )
+}
+
+// openHostedPage answers whether the hosted page was opened.
+@Composable
+internal fun PageConsentFormContent(
+    token: String,
+    apiUrl: String,
+    language: String?,
+    identifier: String?,
+    identityToken: String?,
+    onRecorded: (RecordedPageConsent) -> Unit,
+    onError: (PageConsentException) -> Unit,
+    openHostedPage: (String) -> Boolean,
+    modifier: Modifier,
+) {
     val consent = remember(token, apiUrl, identityToken) { PageConsent(token, apiUrl, identityToken) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val currentOnRecorded by rememberUpdatedState(onRecorded)
     val currentOnError by rememberUpdatedState(onError)
-    val currentOnHostedPage by rememberUpdatedState(onHostedPage)
+    val currentOpenHostedPage by rememberUpdatedState(openHostedPage)
 
     var attempt by remember(consent) { mutableIntStateOf(0) }
     var stage by remember(consent) { mutableStateOf<PageFormStage>(PageFormStage.Loading) }
-    var choices by remember(consent) { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
+    // Saved across activity recreation, so a recorded consent never returns to the form and the hosted
+    // page opens by itself only once.
+    var savedChoices by rememberSaveable(token) { mutableStateOf(ArrayList<String>()) }
+    var savedRecorded by rememberSaveable(token) { mutableStateOf<ArrayList<String>?>(null) }
+    var hostedOpened by rememberSaveable(token) { mutableStateOf(false) }
+    var hostedUnavailable by rememberSaveable(token) { mutableStateOf(false) }
+    var noticeUnavailable by rememberSaveable(token) { mutableStateOf(false) }
     var typed by rememberSaveable(token, identifier) { mutableStateOf(identifier.orEmpty()) }
     var noticeOpenedAt by rememberSaveable(token) { mutableStateOf<Long?>(null) }
     var submitting by remember(consent) { mutableStateOf(false) }
     var errorCode by remember(consent) { mutableStateOf<String?>(null) }
 
-    fun openHosted(url: String) {
-        val handler = currentOnHostedPage
-        if (handler != null) handler(url) else openUrl(context, url)
+    val choices = decodeChoices(savedChoices)
+    val recorded = savedRecorded?.let(::decodeRecorded)
+
+    fun openHosted(page: ConsentPage) {
+        hostedOpened = true
+        hostedUnavailable = !openOrReport(page.hostedPageUrl, currentOpenHostedPage, currentOnError)
     }
 
     LaunchedEffect(consent, language, attempt) {
-        if (stage is PageFormStage.Recorded) return@LaunchedEffect
         stage = PageFormStage.Loading
         stage =
             try {
                 val page = consent.load(language)
-                if (page.requiresHostedPage) {
-                    openHosted(page.hostedPageUrl)
-                    PageFormStage.Hosted(page)
-                } else {
-                    PageFormStage.Ready(page)
-                }
+                if (page.requiresHostedPage && savedRecorded == null && !hostedOpened) openHosted(page)
+                PageFormStage.Loaded(page)
             } catch (e: PageConsentException) {
-                currentOnError(e)
+                if (savedRecorded == null) currentOnError(e)
                 PageFormStage.Failed(e)
             }
     }
@@ -140,7 +180,7 @@ public fun PageConsentForm(
                     } else {
                         consent.submit(page, typed, pageChoices(page, choices), noticeOpenedAt)
                     }
-                stage = PageFormStage.Recorded(page, result)
+                savedRecorded = encodeRecorded(result)
                 currentOnRecorded(result)
             } catch (e: PageConsentException) {
                 errorCode = e.code
@@ -157,66 +197,94 @@ public fun PageConsentForm(
                 Box(Modifier.fillMaxWidth().padding(vertical = 24.dp), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(color = PAGE_DEFAULT_BRAND)
                 }
-            is PageFormStage.Failed -> {
-                Text(loadFailureMessage(current.error.code), style = MaterialTheme.typography.bodyMedium)
-                TextButton(onClick = { attempt++ }, contentPadding = PaddingValues(0.dp)) {
-                    Text(TRY_AGAIN, color = PAGE_DEFAULT_BRAND)
-                }
-            }
-            is PageFormStage.Hosted ->
-                PageFrame(current.page) { brand, onBrand ->
-                    Header(current.page)
-                    Text(HOSTED_PAGE_MESSAGE, style = MaterialTheme.typography.bodyMedium)
-                    Spacer(Modifier.height(12.dp))
-                    Button(
-                        onClick = { openHosted(current.page.hostedPageUrl) },
-                        colors = ButtonDefaults.buttonColors(containerColor = brand, contentColor = onBrand),
-                    ) {
-                        Text(OPEN_HOSTED_PAGE)
+            is PageFormStage.Failed ->
+                if (recorded != null) {
+                    RecordedMessage(emptyMap(), recorded)
+                } else {
+                    Text(loadFailureMessage(current.error.code), style = MaterialTheme.typography.bodyMedium)
+                    TextButton(onClick = { attempt++ }, contentPadding = PaddingValues(0.dp)) {
+                        Text(TRY_AGAIN, color = PAGE_DEFAULT_BRAND)
                     }
                 }
-            is PageFormStage.Recorded ->
-                PageFrame(current.page) { _, _ ->
-                    val labels = current.page.labels
-                    val refused = current.result.isRefusal
-                    Text(
-                        text = pageLabel(labels, if (refused) "refusedTitle" else "thankYou"),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = pageLabel(labels, if (refused) "refusedBody" else "recordedBody"),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+            is PageFormStage.Loaded -> {
+                val page = current.page
+                when {
+                    recorded != null -> PageFrame(page) { _, _ -> RecordedMessage(page.labels, recorded) }
+                    page.requiresHostedPage ->
+                        PageFrame(page) { brand, onBrand ->
+                            Header(page)
+                            Text(HOSTED_PAGE_MESSAGE, style = MaterialTheme.typography.bodyMedium)
+                            if (hostedUnavailable) ShownLink(LINK_UNAVAILABLE, page.hostedPageUrl)
+                            Spacer(Modifier.height(12.dp))
+                            Button(
+                                onClick = { openHosted(page) },
+                                colors = ButtonDefaults.buttonColors(containerColor = brand, contentColor = onBrand),
+                            ) {
+                                Text(OPEN_HOSTED_PAGE)
+                            }
+                        }
+                    else ->
+                        PageFrame(page) { brand, onBrand ->
+                            PageFormBody(
+                                page = page,
+                                brand = brand,
+                                onBrand = onBrand,
+                                choices = pageChoices(page, choices),
+                                onChoice = { id, value -> savedChoices = encodeChoices(choices + (id to value)) },
+                                typed = typed,
+                                onTyped = {
+                                    typed = it
+                                    if (errorCode == PageConsentException.INVALID_IDENTIFIER) errorCode = null
+                                },
+                                noticeOpened = noticeOpenedAt != null,
+                                noticeUnavailable = noticeUnavailable,
+                                onOpenNotice = { url ->
+                                    val opened = openOrReport(url, { tryOpenUrl(context, it) }, currentOnError)
+                                    noticeOpenedAt = noticeOpenedAfter(opened, noticeOpenedAt, System.currentTimeMillis())
+                                    noticeUnavailable = !opened
+                                    if (opened && errorCode == PageConsentException.NOTICE_NOT_OPENED) errorCode = null
+                                },
+                                submitting = submitting,
+                                errorCode = errorCode,
+                                onSubmit = { record(page, refusal = false) },
+                                onReject = { record(page, refusal = true) },
+                            )
+                        }
                 }
-            is PageFormStage.Ready ->
-                PageFrame(current.page) { brand, onBrand ->
-                    PageFormBody(
-                        page = current.page,
-                        brand = brand,
-                        onBrand = onBrand,
-                        choices = pageChoices(current.page, choices),
-                        onChoice = { id, value -> choices = choices + (id to value) },
-                        typed = typed,
-                        onTyped = {
-                            typed = it
-                            if (errorCode == PageConsentException.INVALID_IDENTIFIER) errorCode = null
-                        },
-                        noticeOpened = noticeOpenedAt != null,
-                        onOpenNotice = { url ->
-                            if (noticeOpenedAt == null) noticeOpenedAt = System.currentTimeMillis()
-                            if (errorCode == PageConsentException.NOTICE_NOT_OPENED) errorCode = null
-                            openUrl(context, url)
-                        },
-                        submitting = submitting,
-                        errorCode = errorCode,
-                        onSubmit = { record(current.page, refusal = false) },
-                        onReject = { record(current.page, refusal = true) },
-                    )
-                }
+            }
         }
+    }
+}
+
+@Composable
+private fun RecordedMessage(
+    labels: Map<String, String>,
+    recorded: RecordedPageConsent,
+) {
+    val refused = recorded.isRefusal
+    Text(
+        text = pageLabel(labels, if (refused) "refusedTitle" else "thankYou"),
+        style = MaterialTheme.typography.titleLarge,
+        fontWeight = FontWeight.Bold,
+    )
+    Spacer(Modifier.height(8.dp))
+    Text(
+        text = pageLabel(labels, if (refused) "refusedBody" else "recordedBody"),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+// Shown where no browser could open the link, so the person can open it on another device.
+@Composable
+private fun ShownLink(
+    message: String,
+    url: String,
+) {
+    Spacer(Modifier.height(8.dp))
+    Text(text = message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    SelectionContainer {
+        Text(text = url, style = MaterialTheme.typography.bodySmall)
     }
 }
 
@@ -263,6 +331,7 @@ private fun PageFormBody(
     typed: String,
     onTyped: (String) -> Unit,
     noticeOpened: Boolean,
+    noticeUnavailable: Boolean,
     onOpenNotice: (String) -> Unit,
     submitting: Boolean,
     errorCode: String?,
@@ -293,9 +362,10 @@ private fun PageFormBody(
         Text(text = it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     page.noticeUrl?.let { url ->
+        val noticeLink = withLangParam(url, page.language) ?: url
         Spacer(Modifier.height(4.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = { onOpenNotice(withLangParam(url, page.language) ?: url) }, contentPadding = PaddingValues(0.dp)) {
+            TextButton(onClick = { onOpenNotice(noticeLink) }, contentPadding = PaddingValues(0.dp)) {
                 Text(text = pageLabel(labels, "viewNotice"), color = brand, textDecoration = TextDecoration.Underline)
             }
             if (page.requireNoticeView && !noticeOpened) {
@@ -306,6 +376,11 @@ private fun PageFormBody(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+        }
+        if (noticeUnavailable) {
+            ShownLink(LINK_UNAVAILABLE, noticeLink)
+            // Without the notice opened here the form cannot record, so the person can finish elsewhere.
+            if (page.requireNoticeView) ShownLink(FINISH_ELSEWHERE, page.hostedPageUrl)
         }
     }
     Spacer(Modifier.height(12.dp))
@@ -452,17 +527,8 @@ internal sealed interface PageFormStage {
         val error: PageConsentException,
     ) : PageFormStage
 
-    data class Hosted(
+    data class Loaded(
         val page: ConsentPage,
-    ) : PageFormStage
-
-    data class Ready(
-        val page: ConsentPage,
-    ) : PageFormStage
-
-    data class Recorded(
-        val page: ConsentPage,
-        val result: RecordedPageConsent,
     ) : PageFormStage
 }
 
@@ -473,6 +539,8 @@ private const val MAX_LOGO_BYTES = 1_048_576
 private const val TRY_AGAIN = "Try again"
 private const val HOSTED_PAGE_MESSAGE = "This consent continues on the consent page."
 private const val OPEN_HOSTED_PAGE = "Open consent page"
+private const val LINK_UNAVAILABLE = "This device cannot open the link. Open it on another device:"
+private const val FINISH_ELSEWHERE = "Or give your consent on another device:"
 
 // English for a page whose server predates a label; the server's own wording always wins.
 internal val PAGE_DEFAULT_LABELS: Map<String, String> =
@@ -550,3 +618,36 @@ internal fun itemTag(
 ): String? = if (item.isRequired) pageLabel(labels, "required") else labels["optional"]?.takeIf { it.isNotBlank() }
 
 internal fun contentColorOn(color: Color): Color = if (isLightBackground(color)) Color(0xFF111827) else Color.White
+
+internal fun browserUnavailable(): PageConsentException =
+    PageConsentException(PageConsentException.BROWSER_UNAVAILABLE, "No app on this device can open the link")
+
+// Reports browser_unavailable when the link could not be opened, and answers whether it was.
+internal fun openOrReport(
+    url: String,
+    open: (String) -> Boolean,
+    onError: (PageConsentException) -> Unit,
+): Boolean = open(url).also { opened -> if (!opened) onError(browserUnavailable()) }
+
+// The notice counts as opened only once the system has shown it, and keeps its first open time.
+internal fun noticeOpenedAfter(
+    opened: Boolean,
+    previous: Long?,
+    now: Long,
+): Long? = if (opened) previous ?: now else previous
+
+internal fun encodeChoices(choices: Map<String, Boolean>): ArrayList<String> =
+    choices.entries.mapTo(ArrayList()) { (id, granted) -> (if (granted) "1" else "0") + id }
+
+internal fun decodeChoices(saved: List<String>): Map<String, Boolean> =
+    saved.filter { it.isNotEmpty() }.associate { it.substring(1) to (it[0] == '1') }
+
+internal fun encodeRecorded(recorded: RecordedPageConsent): ArrayList<String> =
+    arrayListOf(recorded.consentId, recorded.proofHash, if (recorded.isRefusal) "1" else "0").apply {
+        addAll(encodeChoices(recorded.consents))
+    }
+
+internal fun decodeRecorded(saved: List<String>): RecordedPageConsent? {
+    if (saved.size < 3) return null
+    return RecordedPageConsent(saved[0], saved[1], decodeChoices(saved.drop(3)), isRefusal = saved[2] == "1")
+}

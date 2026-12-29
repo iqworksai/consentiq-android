@@ -60,7 +60,7 @@ public class PageConsentFormView
         @Composable
         override fun Content() {
             val token = tokenState ?: return
-            PageConsentForm(
+            PageConsentFormContent(
                 token = token,
                 apiUrl = apiUrlState,
                 language = languageState,
@@ -68,7 +68,7 @@ public class PageConsentFormView
                 identityToken = identityTokenState,
                 onRecorded = { listener?.onRecorded(it) },
                 onError = { listener?.onError(it) },
-                onHostedPage = { url -> if (listener?.onHostedPage(url) != true) openUrl(context, url) },
+                openHostedPage = { url -> listener?.onHostedPage(url) == true || tryOpenUrl(context, url) },
                 modifier = Modifier.verticalScroll(rememberScrollState()),
             )
         }

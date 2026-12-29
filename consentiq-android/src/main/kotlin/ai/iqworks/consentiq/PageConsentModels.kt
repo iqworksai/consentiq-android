@@ -81,6 +81,7 @@ public class PageConsentException(
         public const val IDENTITY_NOT_VERIFIED: String = "identity_not_verified"
         public const val NOTICE_NOT_OPENED: String = "notice_not_opened"
         public const val HOSTED_PAGE_REQUIRED: String = "hosted_page_required"
+        public const val BROWSER_UNAVAILABLE: String = "browser_unavailable"
         public const val RATE_LIMITED: String = "rate_limited"
         public const val REFUSED: String = "refused"
         public const val SERVER: String = "server"
@@ -157,15 +158,16 @@ internal fun parseConsentPage(
     )
 }
 
-// Without ?lang the server answers in English, so a page that does not offer the device's language, or
-// does not follow it, is asked for again in its own default.
+// The server answers a language the page does not offer in English, not in the page's default, so that
+// answer is asked for again in the default. A device language is followed only where the page says so.
 internal fun pageLanguageFor(
     json: JSONObject,
-    device: String,
+    asked: String,
+    followsAsked: Boolean,
 ): String? {
-    val follows = json.objectOrNull("branding")?.objectOrNull("presentation")?.optBoolean("useBrowserLanguage", true) != false
-    val offered = json.arrayOrEmpty("languages").objects().any { it.stringOrNull("code") == device }
-    if (follows && offered) return device
+    val follows =
+        followsAsked || json.objectOrNull("branding")?.objectOrNull("presentation")?.optBoolean("useBrowserLanguage", true) != false
+    if (follows && json.stringOrNull("lang") == asked) return asked
     return json.stringOrNull("defaultLanguage")?.takeIf { it.isNotBlank() }
 }
 

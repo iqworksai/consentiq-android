@@ -64,17 +64,16 @@ public class PageConsent internal constructor(
     private val scope by lazy { CoroutineScope(SupervisorJob() + callbackDispatcher()) }
 
     /**
-     * Loads the page in [language]. Without one, the device's language when the page offers it and
-     * follows the device, otherwise the page's default language.
+     * Loads the page in [language] (its base code: `hi-IN` asks for `hi`), or without one in the device's
+     * language. When the page does not offer that language, or names none and does not follow the
+     * device's, it is loaded in the page's default language instead.
      */
     public suspend fun load(language: String? = null): ConsentPage {
-        val asked = language?.trim()?.takeIf { it.isNotEmpty() }?.let(::baseTag)
-        val device = baseTag(deviceLanguage())
-        var json = get(asked ?: device)
-        if (asked == null) {
-            val wanted = pageLanguageFor(json, device)
-            if (wanted != null && json.stringOrNull("lang") != wanted) json = get(wanted)
-        }
+        val named = language?.trim()?.takeIf { it.isNotEmpty() }?.let(::baseTag)
+        val asked = named ?: baseTag(deviceLanguage())
+        var json = get(asked)
+        val wanted = pageLanguageFor(json, asked, followsAsked = named != null)
+        if (wanted != null && json.stringOrNull("lang") != wanted) json = get(wanted)
         return try {
             parseConsentPage(json, baseUrl, token)
         } catch (e: JSONException) {
