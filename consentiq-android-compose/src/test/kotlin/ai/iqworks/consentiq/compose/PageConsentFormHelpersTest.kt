@@ -170,10 +170,10 @@ class PageConsentFormHelpersTest {
     }
 
     @Test
-    fun theNoticeCountsAsOpenedOnlyOnceItOpenedAndKeepsItsFirstTime() {
+    fun theNoticeCountsAsOpenedOnlyOnceItOpenedAndEachOpenRestartsItsTime() {
         assertNull(noticeOpenedAfter(opened = false, previous = null, now = 5))
         assertEquals(5L, noticeOpenedAfter(opened = true, previous = null, now = 5))
-        assertEquals(3L, noticeOpenedAfter(opened = true, previous = 3, now = 5))
+        assertEquals(5L, noticeOpenedAfter(opened = true, previous = 3, now = 5))
         assertEquals(3L, noticeOpenedAfter(opened = false, previous = 3, now = 5))
     }
 

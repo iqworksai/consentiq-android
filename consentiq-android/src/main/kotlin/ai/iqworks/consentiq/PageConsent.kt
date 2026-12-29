@@ -85,7 +85,8 @@ public class PageConsent internal constructor(
      * Records [identifier]'s consent to [page]. [consents] maps item ids to the person's choice; an item
      * left out is not granted, and every required item must be granted. [noticeOpenedAtMillis] is when
      * the person opened the privacy notice ([System.currentTimeMillis]), required when the page says the
-     * notice must be opened. [phoneCountry] is the ISO 3166 alpha-2 country of a phone number typed
+     * notice must be opened. It counts only within a day of opening ([isNoticeOpenTimeValid]); an older or
+     * future time is refused there with `notice_not_opened`, and elsewhere is not sent. [phoneCountry] is the ISO 3166 alpha-2 country of a phone number typed
      * without `+`; show it to the person, since ConsentIQ reads it before the organization's country.
      */
     public suspend fun submit(
@@ -97,17 +98,17 @@ public class PageConsent internal constructor(
     ): RecordedPageConsent {
         requireDrawnNatively(page)
         val person = checkedIdentifier(page, identifier)
-        if (page.requireNoticeView && noticeOpenedAtMillis == null) {
+        val openedMsAgo = noticeOpenedMsAgo(noticeOpenedAtMillis, clock())
+        if (page.requireNoticeView && openedMsAgo == null) {
             throw PageConsentException(
                 PageConsentException.NOTICE_NOT_OPENED,
-                "This consent page requires the privacy notice to be opened first",
+                "This consent page requires the privacy notice to have been opened within the last day",
             )
         }
         val chosen = page.items.associate { it.id to (consents[it.id] == true) }
         if (page.items.any { it.isRequired && chosen[it.id] != true }) {
             throw PageConsentException(PageConsentException.REQUIRED_CONSENT_MISSING, "Every required item must be granted")
         }
-        val openedMsAgo = noticeOpenedAtMillis?.let { (clock() - it).coerceAtLeast(0L) }
         return record(page, person, chosen, refusal = false, noticeOpenedMsAgo = openedMsAgo, phoneCountry = phoneCountry)
     }
 
@@ -207,11 +208,13 @@ public class PageConsent internal constructor(
         fun body(captchaToken: String?) =
             collectBody(page, identifier, phoneCountry, consents, refusal, nonce, noticeOpenedMsAgo, captchaToken, identityToken, device)
 
-        val firstBody = body(if (page.requireCaptcha) solveCaptcha(page) else null)
+        // ConsentIQ asks no captcha of a verified identity token, so only an anonymous submit solves first.
+        val solveFirst = page.requireCaptcha && identityToken == null
+        val firstBody = body(if (solveFirst) solveCaptcha(page) else null)
         val firstHeaders = proof?.headers(firstBody).orEmpty()
         logger.debug("[ConsentIQ] Recording page consent")
         var response = post(firstBody, firstHeaders)
-        if (response.status == 428) {
+        if (!solveFirst && asksForCaptcha(response)) {
             val retryBody = body(solveCaptcha(page))
             // A Play Integrity token is bound to the body and spent once, so the retry is signed afresh.
             val retryHeaders = if (firstHeaders.isEmpty()) emptyMap() else proof?.headers(retryBody).orEmpty()
@@ -226,6 +229,19 @@ public class PageConsent internal constructor(
             throw PageConsentException(PageConsentException.SERVER, "ConsentIQ did not confirm the consent")
         }
         return RecordedPageConsent(consentId, json.optString("proofHash"), consents, refusal)
+    }
+
+    public companion object {
+        /**
+         * Whether a privacy notice opened at [openedAtMillis] still counts for [submit]: opened at most a
+         * day before [nowMillis], and not more than a minute after it (a clock that runs ahead).
+         */
+        @JvmStatic
+        @JvmOverloads
+        public fun isNoticeOpenTimeValid(
+            openedAtMillis: Long?,
+            nowMillis: Long = System.currentTimeMillis(),
+        ): Boolean = noticeOpenedMsAgo(openedAtMillis, nowMillis) != null
     }
 
     private suspend fun solveCaptcha(page: ConsentPage): String {

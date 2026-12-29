@@ -409,6 +409,43 @@ class PageConsentTest {
         }
 
     @Test
+    fun aNoticeTimeCountsOnlyWithinADayOfOpening() =
+        runTest(dispatcher) {
+            http.on("POST", "/api/public/collect", body = RECORDED)
+            val page = page { getJSONObject("branding").getJSONObject("presentation").put("requireNoticeView", true) }
+            val day = 24 * 60 * 60 * 1000L
+
+            for (stale in listOf(0L, NOW / 1000, NOW - day - 1, NOW + 60_001)) {
+                expectError(PageConsentException.NOTICE_NOT_OPENED) {
+                    client().submit(page, "a@example.com", allItems(), noticeOpenedAtMillis = stale)
+                }
+            }
+            assertTrue(http.posts().isEmpty())
+
+            client().submit(page, "a@example.com", allItems(), noticeOpenedAtMillis = NOW - day)
+            client().submit(page, "a@example.com", allItems(), noticeOpenedAtMillis = NOW + 60_000)
+            assertEquals(listOf(day, 0L), http.posts().map { it.getLong("noticeOpenedMsAgo") })
+        }
+
+    @Test
+    fun aStaleNoticeTimeIsNotSentWhereThePageDoesNotRequireIt() =
+        runTest(dispatcher) {
+            http.on("POST", "/api/public/collect", body = RECORDED)
+
+            client().submit(page(), "a@example.com", allItems(), noticeOpenedAtMillis = NOW - 25 * 60 * 60 * 1000L)
+
+            assertFalse(http.posts().single().has("noticeOpenedMsAgo"))
+        }
+
+    @Test
+    fun theNoticeWindowIsPublicForAppsThatDrawTheirOwnScreen() {
+        assertTrue(PageConsent.isNoticeOpenTimeValid(NOW - 1000, NOW))
+        assertFalse(PageConsent.isNoticeOpenTimeValid(null, NOW))
+        assertFalse(PageConsent.isNoticeOpenTimeValid(NOW - 25 * 60 * 60 * 1000L, NOW))
+        assertFalse(PageConsent.isNoticeOpenTimeValid(NOW + 120_000, NOW))
+    }
+
+    @Test
     fun aRefusalIsSentOnlyWhereThePageRecordsThem() =
         runTest(dispatcher) {
             http.on("POST", "/api/public/collect", body = RECORDED)
@@ -489,6 +526,72 @@ class PageConsentTest {
             val request = http.requests.single { it.method == "POST" }
             assertEquals("upfront", JSONObject(request.body!!).getString("captchaToken"))
             assertEquals("proof", request.headers[INTEGRITY_HEADER])
+            assertEquals(1, captcha.calls)
+        }
+
+    @Test
+    fun anIdentityTokenPostsFirstOnAPageThatRequiresACaptcha() =
+        runTest(dispatcher) {
+            http.on("POST", "/api/public/collect", body = RECORDED)
+            val captcha = FakeCaptchaProvider { "never" }
+
+            client(identityToken = "id-token", captcha = captcha)
+                .submit(page { put("requireCaptcha", true) }, "a@example.com", allItems())
+
+            assertFalse(http.posts().single().has("captchaToken"))
+            assertEquals(0, captcha.calls)
+        }
+
+    @Test
+    fun anIdentityTokenStillAnswersAChallenge() =
+        runTest(dispatcher) {
+            var posts = 0
+            http.on("POST", "/api/public/collect") {
+                posts++
+                if (posts == 1) HttpResponse(428, CAPTCHA_REQUIRED) else HttpResponse(200, RECORDED)
+            }
+            val captcha = FakeCaptchaProvider { "turnstile" }
+
+            client(identityToken = "id-token", captcha = captcha)
+                .submit(page { put("requireCaptcha", true) }, "a@example.com", allItems())
+
+            val (first, retry) = http.posts()
+            assertFalse(first.has("captchaToken"))
+            assertEquals("turnstile", retry.getString("captchaToken"))
+            assertEquals(1, captcha.calls)
+        }
+
+    @Test
+    fun aCaptchaRequiredAfterThePageLoadedIsSolvedOnceAndRetried() =
+        runTest(dispatcher) {
+            var posts = 0
+            http.on("POST", "/api/public/collect") {
+                posts++
+                if (posts == 1) HttpResponse(400, CAPTCHA_FAILED) else HttpResponse(200, RECORDED)
+            }
+            val captcha = FakeCaptchaProvider { "turnstile" }
+
+            client(captcha = captcha).submit(page(), "a@example.com", allItems())
+
+            val (first, retry) = http.posts()
+            assertFalse(first.has("captchaToken"))
+            assertEquals("turnstile", retry.getString("captchaToken"))
+            retry.remove("captchaToken")
+            assertEquals(first.toString(), retry.toString())
+            assertEquals(1, captcha.calls)
+        }
+
+    @Test
+    fun aSolvedCaptchaThatFailsIsNotSolvedAgain() =
+        runTest(dispatcher) {
+            http.on("POST", "/api/public/collect", status = 400, body = CAPTCHA_FAILED)
+            val captcha = FakeCaptchaProvider()
+
+            expectError(PageConsentException.CAPTCHA_FAILED) {
+                client(captcha = captcha).submit(page { put("requireCaptcha", true) }, "a@example.com", allItems())
+            }
+
+            assertEquals(1, http.posts().size)
             assertEquals(1, captcha.calls)
         }
 
@@ -600,5 +703,6 @@ class PageConsentTest {
         const val NOW = 1_800_000_000_000L
         const val RECORDED = """{"success":true,"consentId":"pc-1","proofHash":"hash-1","consent":{}}"""
         const val CAPTCHA_REQUIRED = """{"error":"captcha_required","errorCode":"CAPTCHA_REQUIRED"}"""
+        const val CAPTCHA_FAILED = """{"error":"Captcha verification failed","errorCode":"CAPTCHA_FAILED"}"""
     }
 }

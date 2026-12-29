@@ -47,7 +47,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -67,7 +66,6 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
@@ -161,9 +159,10 @@ private fun PersonForm(
     openHostedPage: (String) -> LinkOutcome,
     modifier: Modifier,
 ) {
-    val consent = remember { PageConsent(token, apiUrl, identityToken) }
+    val submitter =
+        rememberPageSubmitter(PagePerson(token, apiUrl, identifier, identityToken)) { PageConsent(token, apiUrl, identityToken) }
+    val consent = submitter.consent
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val currentOnRecorded by rememberUpdatedState(onRecorded)
     val currentOnError by rememberUpdatedState(onError)
     val currentOpenHostedPage by rememberUpdatedState(openHostedPage)
@@ -181,11 +180,28 @@ private fun PersonForm(
     var typed by rememberSaveable { mutableStateOf(identifier.orEmpty()) }
     var noticeOpenedAt by rememberSaveable { mutableStateOf<Long?>(null) }
     var chosenCountry by rememberSaveable { mutableStateOf<String?>(null) }
-    var submitting by remember { mutableStateOf(false) }
     var errorCode by remember { mutableStateOf<String?>(null) }
+    val submitting = submitter.submitting
 
     val choices = decodeChoices(savedChoices)
-    val recorded = savedRecorded?.let(::decodeRecorded)
+    val recorded = savedRecorded?.let(::decodeRecorded) ?: submitter.recorded
+
+    LaunchedEffect(submitter.recorded) {
+        val done = submitter.recorded
+        if (done != null && savedRecorded == null) savedRecorded = encodeRecorded(done)
+    }
+    val outcome = submitter.undelivered
+    LaunchedEffect(outcome) {
+        when (outcome) {
+            null -> return@LaunchedEffect
+            is PageSubmitOutcome.Recorded -> currentOnRecorded(outcome.result)
+            is PageSubmitOutcome.Failed -> {
+                errorCode = outcome.error.code
+                currentOnError(outcome.error)
+            }
+        }
+        submitter.delivered(outcome)
+    }
 
     fun openHosted(page: ConsentPage) {
         hostedOpened = true
@@ -195,7 +211,7 @@ private fun PersonForm(
     }
 
     LaunchedEffect(consent, language, attempt) {
-        if (savedRecorded != null && stage is PageFormStage.Loaded) return@LaunchedEffect
+        if (recorded != null && stage is PageFormStage.Loaded) return@LaunchedEffect
         stage = PageFormStage.Loading
         val next =
             try {
@@ -214,29 +230,18 @@ private fun PersonForm(
         refusal: Boolean,
     ) {
         if (submitting) return
-        submitting = true
         errorCode = null
-        scope.launch {
-            try {
-                val result =
-                    if (refusal) {
-                        consent.refuse(page, typed, sentPhoneCountry(page, identifier, chosenCountry))
-                    } else {
-                        consent.submit(
-                            page,
-                            typed,
-                            pageChoices(page, choices),
-                            noticeOpenedAt,
-                            sentPhoneCountry(page, identifier, chosenCountry),
-                        )
-                    }
-                savedRecorded = encodeRecorded(result)
-                currentOnRecorded(result)
-            } catch (e: PageConsentException) {
-                errorCode = e.code
-                currentOnError(e)
-            } finally {
-                submitting = false
+        // A notice opened more than a day ago no longer counts: Accept locks until it is opened again.
+        if (!PageConsent.isNoticeOpenTimeValid(noticeOpenedAt)) noticeOpenedAt = null
+        val identifierNow = typed
+        val country = sentPhoneCountry(page, identifier, chosenCountry)
+        val granted = pageChoices(page, choices)
+        val openedAt = noticeOpenedAt
+        submitter.record {
+            if (refusal) {
+                consent.refuse(page, identifierNow, country)
+            } else {
+                consent.submit(page, identifierNow, granted, openedAt, country)
             }
         }
     }
@@ -289,7 +294,7 @@ private fun PersonForm(
                                 fieldMode = identifierFieldShown(page.identifierFieldMode, identifier),
                                 country = chosenCountry ?: initialPhoneCountry(page.defaultCountry),
                                 onCountry = { chosenCountry = it },
-                                noticeOpened = noticeOpenedAt != null,
+                                noticeOpened = PageConsent.isNoticeOpenTimeValid(noticeOpenedAt),
                                 showNoticeLink = noticeUnavailable || television,
                                 television = television,
                                 onOpenNotice = { url ->
@@ -802,12 +807,12 @@ internal fun sentPhoneCountry(
     return chosen ?: initialPhoneCountry(page.defaultCountry)
 }
 
-// The notice counts as opened only once the system has shown it, and keeps its first open time.
+// The notice counts as opened only once the system has shown it; each open restarts its one-day window.
 internal fun noticeOpenedAfter(
     opened: Boolean,
     previous: Long?,
     now: Long,
-): Long? = if (opened) previous ?: now else previous
+): Long? = if (opened) now else previous
 
 internal fun encodeChoices(choices: Map<String, Boolean>): ArrayList<String> =
     choices.entries.mapTo(ArrayList()) { (id, granted) -> (if (granted) "1" else "0") + id }

@@ -160,7 +160,7 @@ Lower level: `ConsentIQApiClient` wraps the four public endpoints (`getConfig`, 
 
 Page consent is a named person (an email address or phone number) agreeing to a consent page's items under its privacy notice, as on ConsentIQ's hosted consent page. Cookie consent, above, is the anonymous category choice; the two are independent. Attach the consent page to your Android property in the dashboard and copy its token.
 
-Call `ConsentIQ.init` first: when ConsentIQ asks for a captcha, it is drawn in the web view `init` sets up, and each submit carries the same Play Integrity proof and device type as cookie consent. Without `init`, a page that needs a captcha fails with `captcha_failed`.
+Call `ConsentIQ.init` first: when ConsentIQ asks for a captcha, it is drawn in the web view `init` sets up, and each submit carries the same Play Integrity proof and device type as cookie consent. Without `init`, a page that needs a captcha fails with `captcha_failed`. On a page with Require CAPTCHA on, the captcha is solved before the first post, except with an `identityToken`, which ConsentIQ accepts without one. Any post sent without a captcha that ConsentIQ answers with `428` or `400 CAPTCHA_FAILED` (a page loaded just before Require CAPTCHA was turned on) gets one captcha and is sent once more with the same nonce.
 
 ### Ready-made form
 
@@ -169,7 +169,7 @@ Call `ConsentIQ.init` first: when ConsentIQ asks for a captcha, it is drawn in t
 - Nothing is pre-granted, required items included: every switch starts off, and Accept with a required item off shows the page's `errTickRequired` text and sends nothing. The switches and buttons are locked while a submit is in flight, so the screen always shows the choice being recorded.
 - On a phone page the country picker starts at the page's `defaultCountry` (the visitor's IP country) and can be changed; the chosen country goes as `phoneCountry` only for a number typed without `+`.
 - An `identifier` you pass is shown locked or not shown at all when the page's identifier field mode is read-only or hidden; without one the field is always editable.
-- Choices, the notice open time and a recorded consent are kept across rotation and activity recreation, so a recorded consent never returns to the form. A different `token`, `apiUrl`, `identifier` or `identityToken` starts the form over for the new person, also when the activity is recreated for that person (after a profile switch the system killed the app for, say), so one person never sees another's choices or thank-you text; a different `language` keeps the choices.
+- Choices, the notice open time and a recorded consent are kept across rotation and activity recreation, so a recorded consent never returns to the form. A submit in flight belongs to a ViewModel, not to the activity, so rotating while it is sent neither cancels it nor shows the form again for a second consent. A different `token`, `apiUrl`, `identifier` or `identityToken` starts the form over for the new person, also when the activity is recreated for that person (after a profile switch the system killed the app for, say), so one person never sees another's choices or thank-you text; a different `language` keeps the choices.
 
 ```kotlin
 PageConsentForm(
@@ -245,7 +245,7 @@ consent.loadAsync(new PageConsentCallback<ConsentPage>() {
 
 ### The privacy notice
 
-When a page has "require the privacy notice to be opened" on (`requireNoticeView`), ConsentIQ does not check it for an app, so the SDK does: `submit` without `noticeOpenedAtMillis` fails with `notice_not_opened`, and the form keeps Accept off until the notice link has been opened. The form takes the open time only once the system has opened the link. On a TV (television mode: Android TV, Google TV, Fire TV) the form never opens a link, since Android TV's browser stub accepts every web link and opens nothing: it shows the notice link as text to open on a phone, never counts that as opening the notice, and on a page that requires the notice also shows the hosted page's link, so the person reads the notice and consents on their phone. Elsewhere, where nothing can open the link, the notice stays unopened, the form shows the link as selectable text to open on another device (and, on a page that requires the notice, the hosted page's link to give consent there), and `onError` receives `browser_unavailable`. Pass the time the person opened the notice, from `System.currentTimeMillis()`; it is recorded as how long before the consent the notice was opened.
+When a page has "require the privacy notice to be opened" on (`requireNoticeView`), ConsentIQ does not check it for an app, so the SDK does: `submit` without `noticeOpenedAtMillis`, or with one more than a day old or more than a minute in the future, fails with `notice_not_opened`, since ConsentIQ keeps an open time only within a day. `PageConsent.isNoticeOpenTimeValid(openedAtMillis)` says whether a time still counts. The form keeps Accept off until the notice link has been opened, takes the open time only once the system has opened the link, takes it afresh on every open, and on Accept forgets a time that has aged past a day, so the person opens the notice again. On a page that does not require it, a time outside that window is not sent. On a TV (television mode: Android TV, Google TV, Fire TV) the form never opens a link, since Android TV's browser stub accepts every web link and opens nothing: it shows the notice link as text to open on a phone, never counts that as opening the notice, and on a page that requires the notice also shows the hosted page's link, so the person reads the notice and consents on their phone. Elsewhere, where nothing can open the link, the notice stays unopened, the form shows the link as selectable text to open on another device (and, on a page that requires the notice, the hosted page's link to give consent there), and `onError` receives `browser_unavailable`. Pass the time the person opened the notice, from `System.currentTimeMillis()`; it is recorded as how long before the consent the notice was opened.
 
 ### Pages that open on the hosted page
 
@@ -266,7 +266,7 @@ Every failure is a `PageConsentException` whose `code` is stable; its `message` 
 | `not_found` | No active consent page has this token |
 | `invalid_identifier` | The email or phone is not valid (checked before sending, and by ConsentIQ) |
 | `required_consent_missing` | A required item was not granted |
-| `notice_not_opened` | The page requires the notice to be opened and `noticeOpenedAtMillis` was not given |
+| `notice_not_opened` | The page requires the notice to be opened and `noticeOpenedAtMillis` was not given, or is more than a day old or in the future |
 | `captcha_failed` | A captcha was needed and not completed, or could not be shown because `ConsentIQ.init` was not called |
 | `delivery_disabled` | Embedded delivery is off for this page |
 | `refusals_not_recorded` | `refuse` on a page that does not record refusals |

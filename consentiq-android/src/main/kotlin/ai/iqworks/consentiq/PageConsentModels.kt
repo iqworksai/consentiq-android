@@ -290,3 +290,21 @@ internal fun pageConsentError(
     val suffix = if (detail.isEmpty()) "HTTP $status" else "HTTP $status, $detail"
     return PageConsentException(code, "ConsentIQ answered $code ($suffix)")
 }
+
+private const val NOTICE_OPEN_MAX_AGE_MS = 24 * 60 * 60 * 1000L
+private const val NOTICE_OPEN_CLOCK_SKEW_MS = 60 * 1000L
+
+// ConsentIQ drops a notice time more than a day old without refusing, so one is sent only inside that window.
+internal fun noticeOpenedMsAgo(
+    openedAtMillis: Long?,
+    nowMillis: Long,
+): Long? {
+    if (openedAtMillis == null) return null
+    val age = nowMillis - openedAtMillis
+    return if (age < -NOTICE_OPEN_CLOCK_SKEW_MS || age > NOTICE_OPEN_MAX_AGE_MS) null else age.coerceAtLeast(0L)
+}
+
+// A page loaded before Require CAPTCHA was switched on answers 400 CAPTCHA_FAILED where others answer 428.
+internal fun asksForCaptcha(response: HttpResponse): Boolean =
+    response.status == 428 ||
+        (response.status == 400 && runCatching { JSONObject(response.body) }.getOrNull()?.stringOrNull("errorCode") == "CAPTCHA_FAILED")
