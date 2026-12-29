@@ -1,0 +1,252 @@
+package ai.iqworks.consentiq
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONException
+import org.json.JSONObject
+import java.net.URLEncoder
+import java.util.Locale
+import java.util.UUID
+
+/**
+ * Page consent: a named person (email or phone) agreeing to a consent page's items under its privacy
+ * notice. Loads the page with [load] and records the decision with [submit] or [refuse]. Every failure
+ * is a [PageConsentException] whose [PageConsentException.code] is stable.
+ *
+ * A captcha, when ConsentIQ asks for one, is drawn in the web view [ConsentIQ.init] sets up, so call
+ * that first.
+ */
+public class PageConsent internal constructor(
+    private val token: String,
+    apiUrl: String,
+    private val identityToken: String?,
+    private val logger: ConsentIQLogger,
+    private val http: HttpExecutor,
+    private val ioDispatcher: CoroutineDispatcher,
+    private val callbackDispatcher: () -> CoroutineDispatcher,
+    private val attestation: () -> AppAttestation?,
+    private val deviceType: () -> String?,
+    private val captcha: (baseUrl: String, token: String) -> CaptchaTokenProvider,
+    private val deviceLanguage: () -> String,
+    private val clock: () -> Long,
+    private val newNonce: () -> String,
+) {
+    @JvmOverloads
+    public constructor(
+        token: String,
+        apiUrl: String = DEFAULT_API_URL,
+        identityToken: String? = null,
+        debug: Boolean = false,
+    ) : this(
+        token = token,
+        apiUrl = apiUrl,
+        identityToken = identityToken,
+        logger = AndroidLogger(debug),
+        http = HttpUrlConnectionExecutor(),
+        ioDispatcher = Dispatchers.IO,
+        callbackDispatcher = { Dispatchers.Main.immediate },
+        attestation = { ConsentIQ.appAttestation(AndroidLogger(debug)) },
+        deviceType = { ConsentIQ.deviceType },
+        captcha = ConsentIQ::pageCaptchaProviderFor,
+        deviceLanguage = { Locale.getDefault().toLanguageTag() },
+        clock = System::currentTimeMillis,
+        newNonce = { UUID.randomUUID().toString() },
+    )
+
+    private val baseUrl: String = apiUrl.trimEnd('/')
+
+    private val scope by lazy { CoroutineScope(SupervisorJob() + callbackDispatcher()) }
+
+    /**
+     * Loads the page in [language]. Without one, the device's language when the page offers it and
+     * follows the device, otherwise the page's default language.
+     */
+    public suspend fun load(language: String? = null): ConsentPage {
+        val asked = language?.trim()?.takeIf { it.isNotEmpty() }?.let(::baseTag)
+        val device = baseTag(deviceLanguage())
+        var json = get(asked ?: device)
+        if (asked == null) {
+            val wanted = pageLanguageFor(json, device)
+            if (wanted != null && json.stringOrNull("lang") != wanted) json = get(wanted)
+        }
+        return try {
+            parseConsentPage(json, baseUrl, token)
+        } catch (e: JSONException) {
+            throw PageConsentException(PageConsentException.SERVER, "ConsentIQ sent a consent page this SDK cannot read")
+        }
+    }
+
+    /**
+     * Records [identifier]'s consent to [page]. [consents] maps item ids to the person's choice; an item
+     * left out is not granted, and every required item must be granted. [noticeOpenedAtMillis] is when
+     * the person opened the privacy notice ([System.currentTimeMillis]), required when the page says the
+     * notice must be opened.
+     */
+    public suspend fun submit(
+        page: ConsentPage,
+        identifier: String,
+        consents: Map<String, Boolean>,
+        noticeOpenedAtMillis: Long? = null,
+    ): RecordedPageConsent {
+        requireDrawnNatively(page)
+        val person = checkedIdentifier(page, identifier)
+        if (page.requireNoticeView && noticeOpenedAtMillis == null) {
+            throw PageConsentException(
+                PageConsentException.NOTICE_NOT_OPENED,
+                "This consent page requires the privacy notice to be opened first",
+            )
+        }
+        val chosen = page.items.associate { it.id to (consents[it.id] == true) }
+        if (page.items.any { it.isRequired && chosen[it.id] != true }) {
+            throw PageConsentException(PageConsentException.REQUIRED_CONSENT_MISSING, "Every required item must be granted")
+        }
+        val openedMsAgo = noticeOpenedAtMillis?.let { (clock() - it).coerceAtLeast(0L) }
+        return record(page, person, chosen, refusal = false, noticeOpenedMsAgo = openedMsAgo)
+    }
+
+    /** Records that [identifier] refused [page]: every item off. Only on a page that records refusals. */
+    public suspend fun refuse(
+        page: ConsentPage,
+        identifier: String,
+    ): RecordedPageConsent {
+        requireDrawnNatively(page)
+        if (!page.recordRefusals) {
+            throw PageConsentException(PageConsentException.REFUSALS_NOT_RECORDED, "This consent page does not record refusals")
+        }
+        val person = checkedIdentifier(page, identifier)
+        return record(page, person, page.items.associate { it.id to false }, refusal = true, noticeOpenedMsAgo = null)
+    }
+
+    @JvmOverloads
+    public fun loadAsync(
+        language: String? = null,
+        callback: PageConsentCallback<ConsentPage>,
+    ): Job = deliver(callback) { load(language) }
+
+    @JvmOverloads
+    public fun submitAsync(
+        page: ConsentPage,
+        identifier: String,
+        consents: Map<String, Boolean>,
+        noticeOpenedAtMillis: Long? = null,
+        callback: PageConsentCallback<RecordedPageConsent>,
+    ): Job = deliver(callback) { submit(page, identifier, consents, noticeOpenedAtMillis) }
+
+    public fun refuseAsync(
+        page: ConsentPage,
+        identifier: String,
+        callback: PageConsentCallback<RecordedPageConsent>,
+    ): Job = deliver(callback) { refuse(page, identifier) }
+
+    private fun <T> deliver(
+        callback: PageConsentCallback<T>,
+        block: suspend () -> T,
+    ): Job =
+        scope.launch {
+            val result =
+                try {
+                    block()
+                } catch (e: PageConsentException) {
+                    callback.onError(e)
+                    return@launch
+                }
+            callback.onSuccess(result)
+        }
+
+    private fun requireDrawnNatively(page: ConsentPage) {
+        if (page.requiresHostedPage) {
+            throw PageConsentException(
+                PageConsentException.HOSTED_PAGE_REQUIRED,
+                "This consent page must be completed on the hosted page (${page.hostedPageReasons.joinToString()}): open hostedPageUrl",
+            )
+        }
+    }
+
+    private fun checkedIdentifier(
+        page: ConsentPage,
+        identifier: String,
+    ): String {
+        val trimmed = identifier.trim()
+        if (!isValidPageIdentifier(page.identifierType, trimmed)) {
+            val kind = if (page.identifierType == PageIdentifierType.PHONE) "phone number" else "email address"
+            throw PageConsentException(PageConsentException.INVALID_IDENTIFIER, "Not a valid $kind")
+        }
+        return trimmed
+    }
+
+    private suspend fun record(
+        page: ConsentPage,
+        identifier: String,
+        consents: Map<String, Boolean>,
+        refusal: Boolean,
+        noticeOpenedMsAgo: Long?,
+    ): RecordedPageConsent {
+        val nonce = newNonce()
+        val device = deviceType()
+        val proof = attestation()
+
+        fun body(captchaToken: String?) =
+            collectBody(page, identifier, consents, refusal, nonce, noticeOpenedMsAgo, captchaToken, identityToken, device)
+
+        val firstBody = body(if (page.requireCaptcha) solveCaptcha(page) else null)
+        val firstHeaders = proof?.headers(firstBody).orEmpty()
+        logger.debug("[ConsentIQ] Recording page consent")
+        var response = post(firstBody, firstHeaders)
+        if (response.status == 428) {
+            val retryBody = body(solveCaptcha(page))
+            // A Play Integrity token is bound to the body and spent once, so the retry is signed afresh.
+            val retryHeaders = if (firstHeaders.isEmpty()) emptyMap() else proof?.headers(retryBody).orEmpty()
+            response = post(retryBody, retryHeaders)
+        }
+        if (response.status !in 200..299) throw pageConsentError(response.status, response.body)
+        val json =
+            runCatching { JSONObject(response.body) }.getOrNull()
+                ?: throw PageConsentException(PageConsentException.SERVER, "ConsentIQ sent an unreadable answer")
+        val consentId = json.stringOrNull("consentId")?.takeIf { it.isNotBlank() }
+        if (!json.optBoolean("success", false) || consentId == null) {
+            throw PageConsentException(PageConsentException.SERVER, "ConsentIQ did not confirm the consent")
+        }
+        return RecordedPageConsent(consentId, json.optString("proofHash"), consents, refusal)
+    }
+
+    private suspend fun solveCaptcha(page: ConsentPage): String {
+        val provider = captcha(baseUrl, page.token)
+        if (provider === CaptchaTokenProvider.UNAVAILABLE) {
+            throw PageConsentException(
+                PageConsentException.CAPTCHA_FAILED,
+                "ConsentIQ asked for a captcha, which needs ConsentIQ.init(context, config) to have been called",
+            )
+        }
+        return provider.tokenOrWarn(logger)
+            ?: throw PageConsentException(PageConsentException.CAPTCHA_FAILED, "The captcha was not completed")
+    }
+
+    private suspend fun get(language: String): JSONObject {
+        val url = "$baseUrl/api/public/consent-point/${encodePathSegment(token)}?lang=${URLEncoder.encode(language, "UTF-8")}"
+        val response = execute(HttpRequest(method = "GET", url = url))
+        if (response.status !in 200..299) throw pageConsentError(response.status, response.body)
+        return runCatching { JSONObject(response.body) }.getOrNull()
+            ?: throw PageConsentException(PageConsentException.SERVER, "ConsentIQ sent an unreadable consent page")
+    }
+
+    private suspend fun post(
+        body: String,
+        headers: Map<String, String>,
+    ): HttpResponse = execute(HttpRequest(method = "POST", url = "$baseUrl/api/public/collect", body = body, headers = headers))
+
+    private suspend fun execute(request: HttpRequest): HttpResponse =
+        try {
+            withContext(ioDispatcher) { http.execute(request) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logger.debug("[ConsentIQ] Page consent request failed: ${e.javaClass.simpleName}")
+            throw PageConsentException(PageConsentException.NETWORK, "ConsentIQ could not be reached")
+        }
+}

@@ -43,6 +43,12 @@ internal fun captchaPageUrl(
     propertyKey: String,
 ): String = "${baseUrl.trimEnd('/')}/api/public/captcha/mobile?key=${URLEncoder.encode(propertyKey, "UTF-8")}"
 
+// A consent page token binds the captcha to that page's property in the same way.
+internal fun pageCaptchaUrl(
+    baseUrl: String,
+    token: String,
+): String = "${baseUrl.trimEnd('/')}/api/public/captcha/mobile?token=${URLEncoder.encode(token, "UTF-8")}"
+
 // ConsentIQ asks for a captcha when a submission looks automated, whatever the property's setting.
 internal val ConsentIQException.isCaptchaRequired: Boolean
     get() = status == 428 && message == "captcha_required"

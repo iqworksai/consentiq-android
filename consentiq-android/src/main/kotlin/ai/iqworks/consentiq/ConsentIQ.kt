@@ -99,13 +99,19 @@ public object ConsentIQ {
 
     internal fun appAttestation(logger: ConsentIQLogger): AppAttestation = AppAttestation(integritySource, logger)
 
-    @Synchronized
     internal fun captchaProviderFor(
         baseUrl: String,
         propertyKey: String,
-    ): CaptchaTokenProvider {
+    ): CaptchaTokenProvider = captchaProviderAt(captchaPageUrl(baseUrl, propertyKey))
+
+    internal fun pageCaptchaProviderFor(
+        baseUrl: String,
+        token: String,
+    ): CaptchaTokenProvider = captchaProviderAt(pageCaptchaUrl(baseUrl, token))
+
+    @Synchronized
+    private fun captchaProviderAt(pageUrl: String): CaptchaTokenProvider {
         val context = appContext ?: return CaptchaTokenProvider.UNAVAILABLE
-        val pageUrl = captchaPageUrl(baseUrl, propertyKey)
         return captchaProviders.getOrPut(pageUrl) { WebViewCaptchaProvider(context, pageUrl, activities) }
     }
 

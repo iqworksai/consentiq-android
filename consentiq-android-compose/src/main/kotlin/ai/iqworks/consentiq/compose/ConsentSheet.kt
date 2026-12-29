@@ -322,7 +322,7 @@ internal fun parseHexColor(value: String?): Color? {
     )
 }
 
-private fun openUrl(
+internal fun openUrl(
     context: Context,
     url: String,
 ) {

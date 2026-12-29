@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Page consent: a named person (email or phone) agreeing to a consent page's items under its privacy notice, recorded through `GET /api/public/consent-point/{token}` and `POST /api/public/collect` as an app caller (`mode: "api"`). New in the core: `PageConsent(token, apiUrl, identityToken, debug)` with `load(language)`, `submit(page, identifier, consents, noticeOpenedAtMillis)` and `refuse(page, identifier)`, the `ConsentPage`, `PageConsentItem`, `PageLanguage`, `PageIdentifierType` and `RecordedPageConsent` models, and `PageConsentException` with a stable `code` (`not_found`, `invalid_identifier`, `required_consent_missing`, `notice_not_opened`, `hosted_page_required`, `captcha_failed`, `delivery_disabled`, `refusals_not_recorded`, `identity_not_verified`, `rate_limited`, `refused`, `server`, `network`). Java callers get `loadAsync`, `submitAsync` and `refuseAsync` with a `PageConsentCallback` answered on the main thread.
+- New in the Compose module: `PageConsentForm`, a ready-made form in the page's language, direction and brand color, and `PageConsentFormView`, the same form as a View for Java and XML layouts.
+- A page this version does not draw (a child page, a notice that asks who the consent is for, or a required extra field) reports `requiresHostedPage` with its `hostedPageReasons` (`child_page`, `guardian_gate`, `required_fields`) and `hostedPageUrl`. The form opens it in the system browser or hands it to `onHostedPage`; `submit` and `refuse` fail with `hosted_page_required`.
+- With "require the privacy notice to be opened" on, `submit` needs `noticeOpenedAtMillis` and the form keeps Accept off until the notice was opened, since ConsentIQ checks this only on its own hosted page.
+- Page consent solves a captcha before the first post when the page requires one, and otherwise only on a `428`, retrying the same decision (same nonce) once. The captcha page is loaded with the consent page token. Each post carries the Play Integrity proof over its exact body and the device type, as cookie consent does.
+- `ConsentIQConfig.builder(propertyKey)` (and `ConsentIQConfig.Builder`) builds the cookie consent config from Java, with `Runnable`, `Consumer` and `BiConsumer` listeners.
+
 ## 1.2.0
 
 1.0.1 and 1.1.0 were never published. 1.2.0 is the first release after 1.0.0 and also carries their changes.
