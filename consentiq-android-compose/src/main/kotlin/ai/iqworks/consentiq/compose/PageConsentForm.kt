@@ -43,6 +43,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -132,7 +133,35 @@ internal fun PageConsentFormContent(
     openHostedPage: (String) -> LinkOutcome,
     modifier: Modifier,
 ) {
-    val consent = remember(token, apiUrl, identityToken) { PageConsent(token, apiUrl, identityToken) }
+    // rememberSaveable does not check its inputs when it restores, so after the activity is recreated for
+    // another person the saved state would come back as theirs. The key makes every saved entry per person.
+    key(PagePerson(token, apiUrl, identifier, identityToken)) {
+        PersonForm(token, apiUrl, language, identifier, identityToken, onRecorded, onError, openHostedPage, modifier)
+    }
+}
+
+// What a form's saved state belongs to. Only strings, so its hash, part of the saved state's key, is the
+// same in a new process.
+internal data class PagePerson(
+    val token: String,
+    val apiUrl: String,
+    val identifier: String?,
+    val identityToken: String?,
+)
+
+@Composable
+private fun PersonForm(
+    token: String,
+    apiUrl: String,
+    language: String?,
+    identifier: String?,
+    identityToken: String?,
+    onRecorded: (RecordedPageConsent) -> Unit,
+    onError: (PageConsentException) -> Unit,
+    openHostedPage: (String) -> LinkOutcome,
+    modifier: Modifier,
+) {
+    val consent = remember { PageConsent(token, apiUrl, identityToken) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val currentOnRecorded by rememberUpdatedState(onRecorded)
@@ -140,20 +169,20 @@ internal fun PageConsentFormContent(
     val currentOpenHostedPage by rememberUpdatedState(openHostedPage)
     val television = isTelevisionUiMode(LocalConfiguration.current.uiMode)
 
-    var attempt by remember(consent) { mutableIntStateOf(0) }
-    var stage by remember(consent) { mutableStateOf<PageFormStage>(PageFormStage.Loading) }
+    var attempt by remember { mutableIntStateOf(0) }
+    var stage by remember { mutableStateOf<PageFormStage>(PageFormStage.Loading) }
     // Saved across activity recreation, so a recorded consent never returns to the form and the hosted
-    // page opens by itself only once. Keyed on the person too: another identifier starts the form over.
-    var savedChoices by rememberSaveable(token, apiUrl, identifier, identityToken) { mutableStateOf(ArrayList<String>()) }
-    var savedRecorded by rememberSaveable(token, apiUrl, identifier, identityToken) { mutableStateOf<ArrayList<String>?>(null) }
-    var hostedOpened by rememberSaveable(token, apiUrl, identifier, identityToken) { mutableStateOf(false) }
-    var hostedUnavailable by rememberSaveable(token, apiUrl, identifier, identityToken) { mutableStateOf(false) }
-    var noticeUnavailable by rememberSaveable(token, apiUrl, identifier, identityToken) { mutableStateOf(false) }
-    var typed by rememberSaveable(token, apiUrl, identifier, identityToken) { mutableStateOf(identifier.orEmpty()) }
-    var noticeOpenedAt by rememberSaveable(token, apiUrl, identifier, identityToken) { mutableStateOf<Long?>(null) }
-    var chosenCountry by rememberSaveable(token, apiUrl, identifier, identityToken) { mutableStateOf<String?>(null) }
-    var submitting by remember(consent, identifier) { mutableStateOf(false) }
-    var errorCode by remember(consent, identifier) { mutableStateOf<String?>(null) }
+    // page opens by itself only once.
+    var savedChoices by rememberSaveable { mutableStateOf(ArrayList<String>()) }
+    var savedRecorded by rememberSaveable { mutableStateOf<ArrayList<String>?>(null) }
+    var hostedOpened by rememberSaveable { mutableStateOf(false) }
+    var hostedUnavailable by rememberSaveable { mutableStateOf(false) }
+    var noticeUnavailable by rememberSaveable { mutableStateOf(false) }
+    var typed by rememberSaveable { mutableStateOf(identifier.orEmpty()) }
+    var noticeOpenedAt by rememberSaveable { mutableStateOf<Long?>(null) }
+    var chosenCountry by rememberSaveable { mutableStateOf<String?>(null) }
+    var submitting by remember { mutableStateOf(false) }
+    var errorCode by remember { mutableStateOf<String?>(null) }
 
     val choices = decodeChoices(savedChoices)
     val recorded = savedRecorded?.let(::decodeRecorded)

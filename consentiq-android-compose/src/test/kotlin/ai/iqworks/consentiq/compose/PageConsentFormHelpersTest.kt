@@ -10,6 +10,7 @@ import android.content.res.Configuration
 import androidx.compose.ui.graphics.Color
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -187,5 +188,22 @@ class PageConsentFormHelpersTest {
         val refusal = RecordedPageConsent("pc-2", "", emptyMap(), isRefusal = true)
         assertEquals(refusal, decodeRecorded(encodeRecorded(refusal)))
         assertNull(decodeRecorded(listOf("pc-1")))
+    }
+
+    @Test
+    fun savedStateBelongsToOnePersonAndItsKeyIsTheSameInANewProcess() {
+        val alice = PagePerson("t", "https://x.test", "alice@example.com", "v2.1.sig")
+
+        assertEquals(alice, alice.copy())
+        assertEquals(alice.hashCode(), PagePerson("t", "https://x.test", "alice@example.com", "v2.1.sig").hashCode())
+        assertNotEquals(alice.hashCode(), alice.copy(identifier = "bob@example.com").hashCode())
+        assertNotEquals(alice, alice.copy(identityToken = null))
+        assertNotEquals(alice, alice.copy(apiUrl = "https://y.test"))
+        assertNotEquals(alice, alice.copy(token = "u"))
+        // Built from String hashes alone, which the JVM defines, so the saved entries are found again after process death.
+        val expected =
+            (("t".hashCode() * 31 + "https://x.test".hashCode()) * 31 + "alice@example.com".hashCode()) * 31 + "v2.1.sig".hashCode()
+        assertEquals(expected, alice.hashCode())
+        assertEquals(("t".hashCode() * 31 + "u".hashCode()) * 31 * 31, PagePerson("t", "u", null, null).hashCode())
     }
 }

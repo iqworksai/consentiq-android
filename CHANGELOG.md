@@ -14,7 +14,7 @@
 - The form pre-grants nothing, required items included: every item starts off, and Accept with a required item off shows `errTickRequired` and sends nothing. The switches are locked while a submit is in flight.
 - A phone page has a country picker, starting at the page's `defaultCountry`; the chosen country is sent as `phoneCountry` only for a number without `+`. `submit`, `refuse`, `submitAsync` and `refuseAsync` take an optional `phoneCountry`, defaulting to the page's `defaultCountry`.
 - The page's identifier field mode is honored for an identifier the app passes: read-only locks the field, hidden leaves it out. New `ConsentPage.identifierFieldMode` (`PageIdentifierFieldMode`).
-- A different token, API URL, identifier or identity token starts the form over, so one person never sees another's choices or thank-you text.
+- A different token, API URL, identifier or identity token starts the form over, so one person never sees another's choices or thank-you text. This holds when the activity is recreated for another person too: the form's saved state is kept per person.
 - On a TV (television mode) the form never opens a link, as Android TV's browser stub accepts every link and opens nothing. It shows the notice or hosted page link as text, never counts the notice as opened, and on a page that requires the notice also shows the hosted page's link to consent on a phone.
 
 ## 1.2.0
