@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 1.3.0
+
+1.2.0 was never published. 1.3.0 is the first release after 1.0.0 and also carries its changes.
 
 - Page consent: a named person (email or phone) agreeing to a consent page's items under its privacy notice, recorded through `GET /api/public/consent-point/{token}` and `POST /api/public/collect` as an app caller (`mode: "api"`). New in the core: `PageConsent(token, apiUrl, identityToken, debug)` with `load(language)`, `submit(page, identifier, consents, noticeOpenedAtMillis)` and `refuse(page, identifier)`, the `ConsentPage`, `PageConsentItem`, `PageLanguage`, `PageIdentifierType` and `RecordedPageConsent` models, and `PageConsentException` with a stable `code` (`not_found`, `invalid_identifier`, `required_consent_missing`, `notice_not_opened`, `hosted_page_required`, `browser_unavailable`, `captcha_failed`, `delivery_disabled`, `refusals_not_recorded`, `identity_not_verified`, `rate_limited`, `refused`, `server`, `network`). Java callers get `loadAsync`, `submitAsync` and `refuseAsync` with a `PageConsentCallback` answered on the main thread.
 - New in the Compose module: `PageConsentForm`, a ready-made form in the page's language, direction and brand color, and `PageConsentFormView`, the same form as a View for Java and XML layouts.
