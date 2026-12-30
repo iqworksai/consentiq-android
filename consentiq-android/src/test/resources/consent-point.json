@@ -1,0 +1,269 @@
+{
+  "success": true,
+  "token": "00000000-0000-4000-8000-000000000001",
+  "mode": "api",
+  "kiosk": true,
+  "minKioskVersion": "1.0.0",
+  "consentVariant": "adult",
+  "identifierType": "email",
+  "defaultCountry": null,
+  "defaultLanguage": "en",
+  "lang": "en",
+  "readAloud": false,
+  "dir": "ltr",
+  "isRtl": false,
+  "branding": {
+    "companyName": "Example Co",
+    "logoUrl": "/logos/example.png",
+    "presentation": {
+      "hideQrCode": true,
+      "hideReadAloud": true,
+      "hideRegulation": true,
+      "hideLanguageSwitcher": true
+    },
+    "fields": [
+      {
+        "attribute_id": "11111111-1111-4111-8111-111111111111",
+        "label": "Name",
+        "type": "text",
+        "required": false
+      }
+    ]
+  },
+  "fiduciaryLabel": "Data Fiduciary",
+  "regulationLabel": "DPDPA",
+  "requireCaptcha": false,
+  "turnstileSiteKey": null,
+  "skipIfGranted": false,
+  "recordRefusals": false,
+  "identityVerificationEnabled": false,
+  "guardianVerificationStrict": false,
+  "noticeUrl": "/api/public/privacy/22222222-2222-4222-8222-222222222222?notice=33333333-3333-4333-8333-333333333333",
+  "preferenceCenterUrl": "/portal/preferences/44444444-4444-4444-8444-444444444444",
+  "statementByLang": {
+    "en": "I have read and understood the privacy notice issued by Example Co and I consent to the collection, use, and disclosure of my personal data as described therein."
+  },
+  "childrenStatementByLang": {},
+  "disabledStatementByLang": {},
+  "noticeByLang": {
+    "en": "# Privacy Policy\n\nExample Co processes personal data as described here."
+  },
+  "languages": [
+    {
+      "code": "en",
+      "name": "English",
+      "nativeName": "English",
+      "isRtl": false
+    },
+    {
+      "code": "hi",
+      "name": "Hindi",
+      "nativeName": "\u0939\u093f\u0928\u094d\u0926\u0940",
+      "isRtl": false
+    },
+    {
+      "code": "ur",
+      "name": "Urdu",
+      "nativeName": "\u0627\u0631\u062f\u0648",
+      "isRtl": true
+    }
+  ],
+  "content": {
+    "intro": "Example Co, acting as Data Fiduciary, will process the data below. Give your consent to continue.",
+    "subtitle": "Consent & privacy notice",
+    "statement": "I have read and understood the privacy notice issued by Example Co and I consent to the collection, use, and disclosure of my personal data as described therein.",
+    "childrenStatement": null,
+    "personalData": [
+      "Date of birth",
+      "Email",
+      "Gender",
+      "Mobile Number",
+      "Name",
+      "National ID number",
+      "Phone Number",
+      "Postal Code",
+      "Location"
+    ],
+    "consentItems": [
+      {
+        "consent_item_id": "22222222-2222-4222-8222-222222222222",
+        "label": "Student onboarding",
+        "description": "Process my details to set up and manage my account.",
+        "data_items": [
+          "Date of birth",
+          "Email",
+          "Gender",
+          "Mobile Number",
+          "Name",
+          "National ID number",
+          "Phone Number",
+          "Postal Code"
+        ],
+        "is_required": true
+      },
+      {
+        "consent_item_id": "66666666-6666-4666-8666-666666666666",
+        "label": "Marketing communications",
+        "description": "Send me offers and updates by email and phone.",
+        "data_items": [
+          "Email",
+          "Location",
+          "Name",
+          "Phone Number"
+        ],
+        "is_required": false
+      }
+    ],
+    "purposeText": "Client Onboarding and Engagement Setup, Consent and Preference Management",
+    "retentionText": "Kept for up to 2555 days, then securely erased.",
+    "rights": [
+      "Access",
+      "Correction",
+      "Erasure",
+      "Grievance redressal",
+      "Nominate"
+    ],
+    "dpo": {
+      "name": "",
+      "email": "",
+      "phone": ""
+    },
+    "contact": null,
+    "ui": {
+      "subtitle": "Consent & privacy notice",
+      "consentStatement": "Consent statement",
+      "personalData": "Personal data we collect",
+      "purpose": "Purpose",
+      "retention": "Retention",
+      "yourRights": "Your rights",
+      "withdrawOrComplain": "Withdraw or complain",
+      "withdrawBody": "Withdraw consent as easily as you gave it, anytime",
+      "via": "via the",
+      "preferenceCenter": "preference center",
+      "raiseDpo": "Raise concerns with our DPO, or complain to the Data Protection Board.",
+      "complainBoard": "Complain to the Data Protection Board.",
+      "dpo": "Data Protection Officer",
+      "contact": "Contact",
+      "viewNotice": "View privacy notice",
+      "openToContinue": "Open to continue",
+      "required": "*",
+      "optional": "",
+      "tagMandatory": "Mandatory",
+      "tagRequired": "Required",
+      "tagOptional": "Optional",
+      "dataItems": "Data",
+      "poweredBy": "Powered by {{brand}}",
+      "acceptAll": "Accept all",
+      "accept": "Accept",
+      "reject": "Reject",
+      "recording": "Recording\u2026",
+      "email": "Email",
+      "parentGuardianEmail": "Parent/guardian email",
+      "phone": "Phone number",
+      "parentGuardianPhone": "Parent/guardian phone number",
+      "gateMinorQuestion": "Is this for someone under 18?",
+      "gateDisabledQuestion": "Is this for a person with disability under your guardianship?",
+      "gateGuardianQuestion": "Are you their parent or guardian?",
+      "gateYes": "Yes",
+      "gateNo": "No",
+      "guardianRequiredTitle": "Parental consent required",
+      "guardianRequiredBody": "Personal data of a person under 18 can only be processed with the consent of a parent or legal guardian. Please ask them to complete this consent \u2014 no information has been collected.",
+      "verifyIdentityTitle": "Verify your identity",
+      "verifyIdentityBody": "To give consent on behalf of a child or person with disability, verify you are an adult parent/guardian via DigiLocker.",
+      "verifyButton": "Verify with DigiLocker",
+      "verifyChecking": "Checking verification\u2026",
+      "verifyVerified": "Identity verified",
+      "verifyFailed": "Verification was not completed. Please try again.",
+      "verifyRequired": "Please verify your identity before submitting.",
+      "verifyEmbedHosted": "Please complete this consent on the hosted consent page, where identity verification is available.",
+      "remembered": "remembered",
+      "notYou": "Not you?",
+      "emailPlaceholder": "you@example.com",
+      "phonePlaceholder": "98765 43210",
+      "childWarning": "This consent concerns a child's personal data. A parent or legal guardian must review and provide consent on the child's behalf.",
+      "thankYou": "Thank you",
+      "recordedBody": "Your consent preferences have been recorded.",
+      "redirecting": "Redirecting\u2026",
+      "declinedTitle": "Consent declined",
+      "declinedBody": "No consent was recorded. You can close this page.",
+      "refusedTitle": "Refusal recorded",
+      "refusedBody": "We have recorded that you did not consent. You can close this page.",
+      "qrScanBody": "Scan this code to give consent on your phone instead.",
+      "qrSameIdentifierHint": "Use the same details you entered on the screen you scanned.",
+      "qrClaimed": "This QR code was already opened on another device. Show a new code on the screen you scanned.",
+      "qrIdentifierMismatch": "These details differ from the ones on the screen you scanned. Use the same ones to continue.",
+      "qrOtherIdentifier": "The consent given on your phone was for different details. Give consent here to continue.",
+      "errTickRequired": "Please select all required items to continue.",
+      "errOpenNotice": "Open the privacy notice to continue.",
+      "errInvalidEmail": "Please enter a valid email address.",
+      "errInvalidPhone": "Please enter a valid phone number.",
+      "errFieldRequired": "This field is required.",
+      "fieldsPrefilledHint": "Filled in from the form you came from. Check them, and change any that are wrong.",
+      "errCaptcha": "Please complete the verification to continue.",
+      "errRecordFailed": "Could not record your consent. Please try again.",
+      "errNetwork": "Network error. Please try again.",
+      "listen": "Listen",
+      "stopListening": "Stop"
+    },
+    "customTags": {
+      "required": true,
+      "optional": true
+    }
+  },
+  "intro": "Example Co, acting as Data Fiduciary, will process the data below. Give your consent to continue.",
+  "personalData": [
+    "Date of birth",
+    "Email",
+    "Gender",
+    "Mobile Number",
+    "Name",
+    "National ID number",
+    "Phone Number",
+    "Postal Code",
+    "Location"
+  ],
+  "purposeText": "Client Onboarding and Engagement Setup, Consent and Preference Management",
+  "retentionText": "Kept for up to 2555 days, then securely erased.",
+  "rights": [
+    "Access",
+    "Correction",
+    "Erasure",
+    "Grievance redressal",
+    "Nominate"
+  ],
+  "dpo": {
+    "name": "",
+    "email": "",
+    "phone": ""
+  },
+  "consentItems": [
+    {
+      "consent_item_id": "22222222-2222-4222-8222-222222222222",
+      "label": "Student onboarding",
+      "description": "Process my details to set up and manage my account.",
+      "data_items": [
+        "Date of birth",
+        "Email",
+        "Gender",
+        "Mobile Number",
+        "Name",
+        "National ID number",
+        "Phone Number",
+        "Postal Code"
+      ],
+      "is_required": true
+    },
+    {
+      "consent_item_id": "66666666-6666-4666-8666-666666666666",
+      "label": "Marketing communications",
+      "description": "Send me offers and updates by email and phone.",
+      "data_items": [
+        "Email",
+        "Location",
+        "Name",
+        "Phone Number"
+      ],
+      "is_required": false
+    }
+  ]
+}

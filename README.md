@@ -5,7 +5,7 @@ The Android SDK for [ConsentIQ](https://consent.iqworks.ai), the IQWorks consent
 Two artifacts are published to Maven Central:
 
 - `ai.iqworks:consentiq-android`: the client, models, storage and state machine. Depends on `kotlinx-coroutines-android` and `androidx.webkit`.
-- `ai.iqworks:consentiq-android-compose`: a Jetpack Compose `ConsentSheet` and `ConsentGate` on top of the core. Pulls the core in transitively.
+- `ai.iqworks:consentiq-android-compose`: a Jetpack Compose `ConsentSheet`, `ConsentGate` and `PageConsentForm` on top of the core. Pulls the core in transitively.
 
 Requirements: minSdk 24, Kotlin 2.x, Jetpack Compose with Material 3 for the Compose module.
 
@@ -52,6 +52,15 @@ class App : Application() {
         )
     }
 }
+```
+
+From Java, build the config with `ConsentIQConfig.builder`, which takes the property key and leaves every option you do not set at its default:
+
+```java
+ConsentIQ.INSTANCE.init(this, ConsentIQConfig.builder("YOUR_ANDROID_PROPERTY_KEY")
+        .debug(BuildConfig.DEBUG)
+        .onConsentChange((consent, marketing) -> analytics.setEnabled(Boolean.TRUE.equals(consent.get("analytics"))))
+        .build());
 ```
 
 3. Place `ConsentSheet()` somewhere near the root of your Compose tree. It renders a Material 3 modal bottom sheet whenever the SDK asks for consent and stays out of the way otherwise:
@@ -146,6 +155,130 @@ Marketing forms: `FormConsent` mirrors the marketing form helper in the web SDKs
 Each submit reports the device type as `context.deviceType`, detected at `init`: `tv` when the system is in television mode (Android TV, Google TV, Fire TV), `tablet` for a smallest screen width of 600dp or more, otherwise `mobile`. The in-app TCF page receives it too and sends it with the TCF consent it records. `FormConsent` sends it as well when created after `init`; a `deviceType` you set on the `ConsentSubmission` yourself is kept.
 
 Lower level: `ConsentIQApiClient` wraps the four public endpoints (`getConfig`, `getConsent`, `submitConsent`, `verifyConsent`) and accepts a custom `HttpExecutor` for testing.
+
+## Page consent
+
+Page consent is a named person (an email address or phone number) agreeing to a consent page's items under its privacy notice, as on ConsentIQ's hosted consent page. Cookie consent, above, is the anonymous category choice; the two are independent. Attach the consent page to your Android property in the dashboard and copy its token.
+
+Call `ConsentIQ.init` first: when ConsentIQ asks for a captcha, it is drawn in the web view `init` sets up, and each submit carries the same Play Integrity proof and device type as cookie consent. Without `init`, a page that needs a captcha fails with `captcha_failed`. On a page with Require CAPTCHA on, the captcha is solved before the first post, except with an `identityToken`, which ConsentIQ accepts without one. Any post sent without a captcha that ConsentIQ answers with `428` or `400 CAPTCHA_FAILED` (a page loaded just before Require CAPTCHA was turned on) gets one captcha and is sent once more with the same nonce.
+
+### Ready-made form
+
+`PageConsentForm` (Compose) loads the page and draws the company name and logo, the intro, each item with a switch tagged with the page's own required or optional label, the statement, the privacy notice link, the email or phone field (with a country picker on a phone page), Accept, and Reject when the page records refusals. Every word comes from the page in its language, right-to-left where the language is, with the page's brand color. Once recorded it shows the page's thank-you text.
+
+- Nothing is pre-granted, required items included: every switch starts off, and Accept with a required item off shows the page's `errTickRequired` text and sends nothing. The switches and buttons are locked while a submit is in flight, so the screen always shows the choice being recorded.
+- On a phone page the country picker starts at the page's `defaultCountry` (the visitor's IP country) and can be changed; the chosen country goes as `phoneCountry` only for a number typed without `+`.
+- An `identifier` you pass is shown locked or not shown at all when the page's identifier field mode is read-only or hidden; without one the field is always editable.
+- Choices, the notice open time and a recorded consent are kept across rotation and activity recreation, so a recorded consent never returns to the form. A submit in flight belongs to a ViewModel, not to the activity, so rotating while it is sent neither cancels it nor shows the form again for a second consent. A form closed and opened again (in a dialog, a bottom sheet or an `if`) starts fresh, and a submit still in flight when its form closed is not shown in the next one. A different `token`, `apiUrl`, `identifier` or `identityToken` starts the form over for the new person, also when the activity is recreated for that person (after a profile switch the system killed the app for, say), so one person never sees another's choices or thank-you text; a different `language` keeps the choices.
+
+```kotlin
+PageConsentForm(
+    token = "YOUR_CONSENT_PAGE_TOKEN",
+    language = "hi",                   // optional: see the language rule under Headless
+    identifier = "person@example.com", // optional: prefills the field
+    onRecorded = { recorded -> Log.i("App", "Consent ${recorded.consentId}") },
+    onError = { error -> Log.w("App", "Page consent: ${error.code}") },
+)
+```
+
+The form does not scroll itself; put it in a scrolling container. `onError` receives every failure, including a mistyped identifier, which the form also shows inline in the page's wording.
+
+From Java or an XML layout, use `PageConsentFormView` (it scrolls itself, so not inside a `ScrollView`; host it in a `ComponentActivity` or `AppCompatActivity`):
+
+```java
+PageConsentFormView form = new PageConsentFormView(this);
+form.setToken("YOUR_CONSENT_PAGE_TOKEN");
+form.setListener(new PageConsentFormView.Listener() {
+    @Override
+    public void onRecorded(RecordedPageConsent result) {
+        Log.i("App", "Consent " + result.getConsentId());
+    }
+});
+setContentView(form);
+```
+
+`setApiUrl`, `setLanguage`, `setIdentifier` and `setIdentityToken` set the rest; the listener's `onError` and `onHostedPage` are optional.
+
+### Headless
+
+`PageConsent` gives you the page and records the decision, for an app that draws its own form:
+
+```kotlin
+val consent = PageConsent(token = "YOUR_CONSENT_PAGE_TOKEN")
+val page = consent.load()          // or load("hi")
+if (page.requiresHostedPage) {
+    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(page.hostedPageUrl)))
+    return
+}
+// Draw page.items; open page.noticeUrl and keep the time it was opened.
+val recorded =
+    consent.submit(
+        page,
+        identifier = "person@example.com",
+        consents = mapOf(page.items[0].id to true),
+        noticeOpenedAtMillis = noticeOpenedAt,
+    )
+```
+
+`ConsentPage` carries what a form needs: `items` (`id`, `label`, `description`, `dataItems`, `isRequired`), `identifierType` (`EMAIL` or `PHONE`), `defaultCountry`, `companyName`, `logoUrl`, `brandColor`, `intro`, `subtitle`, `statement`, `noticeUrl` (absolute), `requireNoticeView`, `recordRefusals`, `requireCaptcha`, `language`, `languages`, `isRtl`, and `labels`, every string the hosted page shows (`accept`, `reject`, `email`, `phone`, `emailPlaceholder`, `errInvalidEmail`, `thankYou` and the rest), already in `language`.
+
+`load` asks for a language by its base code (`hi-IN` asks for `hi`): the one you name, or else the device's language when the page follows the device. When the page does not offer that language, or does not follow the device and you named none, the page is loaded in its default language.
+
+`submit` sends every item: those you leave out of `consents` as not granted. `refuse(page, identifier)` records a refusal, every item off, and only on a page with `recordRefusals`; on any other page Reject records nothing, so close the form instead. A phone number is sent as typed, with `phoneCountry` (an ISO 3166 alpha-2 code) when it has no `+`. `submit` and `refuse` take `phoneCountry` and default it to the page's `defaultCountry`, the visitor's IP country; ConsentIQ reads it before your organization's country, so show the person the country you send.
+
+From Java, `loadAsync`, `submitAsync` and `refuseAsync` take a `PageConsentCallback` and answer on the main thread:
+
+```java
+PageConsent consent = new PageConsent("YOUR_CONSENT_PAGE_TOKEN");
+consent.loadAsync(new PageConsentCallback<ConsentPage>() {
+    @Override
+    public void onSuccess(ConsentPage page) {
+        // draw the form
+    }
+
+    @Override
+    public void onError(PageConsentException error) {
+        Log.w("App", error.getCode());
+    }
+});
+```
+
+### The privacy notice
+
+When a page has "require the privacy notice to be opened" on (`requireNoticeView`), ConsentIQ does not check it for an app, so the SDK does: `submit` without `noticeOpenedAtMillis`, or with one more than a day old or more than a minute in the future, fails with `notice_not_opened`, since ConsentIQ keeps an open time only within a day. `PageConsent.isNoticeOpenTimeValid(openedAtMillis)` says whether a time still counts. The form keeps Accept off until the notice link has been opened, takes the open time only once the system has opened the link, takes it afresh on every open, and on Accept forgets a time that has aged past a day, so the person opens the notice again. On a page that does not require it, a time outside that window is not sent. On a TV (television mode: Android TV, Google TV, Fire TV) the form never opens a link, since Android TV's browser stub accepts every web link and opens nothing: it shows the notice link as text to open on a phone, never counts that as opening the notice, and on a page that requires the notice also shows the hosted page's link, so the person reads the notice and consents on their phone. Elsewhere, where nothing can open the link, the notice stays unopened, the form shows the link as selectable text to open on another device (and, on a page that requires the notice, the hosted page's link to give consent there), and `onError` receives `browser_unavailable`. Pass the time the person opened the notice, from `System.currentTimeMillis()`; it is recorded as how long before the consent the notice was opened.
+
+### Pages that open on the hosted page
+
+This version draws adult consent for the page's email or phone. Where a page needs more, `requiresHostedPage` is true, `hostedPageReasons` says why, and `hostedPageUrl` is the hosted page in the loaded language. `PageConsentForm` opens it once by itself in the system browser, or hands it to `onHostedPage` when you pass one, and offers a button to open it again. On a TV the form never opens it and shows the link as text instead. Where no browser can open it, the form shows the link as selectable text and `onError` receives `browser_unavailable`; `submit` and `refuse` refuse such a page with `hosted_page_required`, so your own form cannot record adult consent on it.
+
+| Reason | When |
+| --- | --- |
+| `child_page` | The page is a child consent page |
+| `guardian_gate` | The page's notice has a statement for children or for a person with a disability: the hosted page asks who the consent is for, and a parent or guardian may need to verify |
+| `required_fields` | The page asks for a required extra field. Optional extra fields are not shown and not sent |
+
+### Errors
+
+Every failure is a `PageConsentException` whose `code` is stable; its `message` is for logs.
+
+| Code | When |
+| --- | --- |
+| `not_found` | No active consent page has this token |
+| `invalid_identifier` | The email or phone is not valid (checked before sending, and by ConsentIQ) |
+| `required_consent_missing` | A required item was not granted |
+| `notice_not_opened` | The page requires the notice to be opened and `noticeOpenedAtMillis` was not given, or is more than a day old or in the future |
+| `captcha_failed` | A captcha was needed and not completed, or could not be shown because `ConsentIQ.init` was not called |
+| `delivery_disabled` | Embedded delivery is off for this page |
+| `refusals_not_recorded` | `refuse` on a page that does not record refusals |
+| `identity_not_verified` | ConsentIQ requires a verified identity for this person |
+| `rate_limited` | Too many submits; try again later |
+| `hosted_page_required` | `submit` or `refuse` on a page that must open on the hosted page |
+| `browser_unavailable` | The form could not open the notice or the hosted page (no browser on the device); the link is shown instead |
+| `refused` | Any other refusal |
+| `server` | A server error or an answer the SDK could not read |
+| `network` | No answer |
+
+Nothing is queued or resent: the person is still on the form and can submit again. `identityToken` (on `PageConsent` and `PageConsentForm`) passes your server's signature for the identifier through unchanged, as for cookie consent.
 
 ## Callbacks
 

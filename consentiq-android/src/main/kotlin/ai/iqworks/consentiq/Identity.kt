@@ -37,7 +37,7 @@ private val PHONE_SHAPE = Regex("""^\+?[\d\s().-]+$""")
 private val PHONE_SEPARATORS = Regex("""[\s().-]""")
 private val PHONE_DIGITS = Regex("""^\+?\d{7,15}$""")
 
-private fun phoneDigits(value: String): String? {
+internal fun phoneDigits(value: String): String? {
     if (!PHONE_SHAPE.matches(value)) return null
     val digits = value.replace(PHONE_SEPARATORS, "")
     return if (PHONE_DIGITS.matches(digits)) digits else null

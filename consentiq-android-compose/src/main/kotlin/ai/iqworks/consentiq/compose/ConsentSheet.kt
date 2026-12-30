@@ -322,12 +322,20 @@ internal fun parseHexColor(value: String?): Color? {
     )
 }
 
-private fun openUrl(
+internal fun openUrl(
     context: Context,
     url: String,
 ) {
+    tryOpenUrl(context, url)
+}
+
+// False when nothing can show the link, as on a TV or Fire TV without a browser.
+internal fun tryOpenUrl(
+    context: Context,
+    url: String,
+): Boolean {
     val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    runCatching { context.startActivity(intent) }
+    return runCatching { context.startActivity(intent) }.isSuccess
 }
 
 private val EMPTY_LABELS =
