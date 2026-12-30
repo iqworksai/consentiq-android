@@ -7,12 +7,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.launch
+import java.util.UUID
 
 internal sealed interface PageSubmitOutcome {
     data class Recorded(
@@ -59,13 +61,20 @@ internal class PageSubmitter(
     }
 }
 
-internal fun pageSubmitterKey(person: PagePerson): String = "ai.iqworks.consentiq.PageConsentForm:$person"
+internal fun pageSubmitterKey(
+    person: PagePerson,
+    formId: String,
+): String = "ai.iqworks.consentiq.PageConsentForm:$person:$formId"
 
+// The store outlives the form, so the key carries an id the form saves: a rotation or a restored
+// activity finds its submitter again, while a form closed and opened again starts fresh, and a submit
+// still in flight when its form closed never reaches the next one.
 @Composable
 internal fun rememberPageSubmitter(
     person: PagePerson,
     consent: () -> PageConsent,
 ): PageSubmitter {
+    val formId = rememberSaveable { UUID.randomUUID().toString() }
     val owner = LocalViewModelStoreOwner.current ?: return remember { PageSubmitter(consent()) }
-    return viewModel(viewModelStoreOwner = owner, key = pageSubmitterKey(person)) { PageSubmitter(consent()) }
+    return viewModel(viewModelStoreOwner = owner, key = pageSubmitterKey(person, formId)) { PageSubmitter(consent()) }
 }

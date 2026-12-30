@@ -36,12 +36,16 @@ class PageSubmitterTest {
     @After
     fun tearDown() = Dispatchers.resetMain()
 
-    // What a recreated activity does: asks its store for the same key and gets the same submitter back.
-    private fun submitter(person: PagePerson = PERSON): PageSubmitter =
+    // What a recreated activity does: asks its store for the same key (same person, same saved form id)
+    // and gets the same submitter back. A form opened again saves a new form id.
+    private fun submitter(
+        person: PagePerson = PERSON,
+        formId: String = FORM,
+    ): PageSubmitter =
         ViewModelProvider.create(
             store,
             viewModelFactory { initializer { PageSubmitter(PageConsent("token")) } },
-        )[pageSubmitterKey(person), PageSubmitter::class]
+        )[pageSubmitterKey(person, formId), PageSubmitter::class]
 
     @Test
     fun aSubmitInFlightIsKeptForTheRecreatedForm() =
@@ -110,10 +114,62 @@ class PageSubmitterTest {
     @Test
     fun eachPersonHasTheirOwnSubmitter() {
         assertNotEquals(submitter(PERSON), submitter(PERSON.copy(identifier = "b@example.com")))
-        assertNotEquals(pageSubmitterKey(PERSON), pageSubmitterKey(PERSON.copy(identityToken = "other")))
+        assertNotEquals(pageSubmitterKey(PERSON, FORM), pageSubmitterKey(PERSON.copy(identityToken = "other"), FORM))
     }
+
+    @Test
+    fun aFormOpenedAgainAsTheSamePersonStartsFresh() =
+        runTest(dispatcher) {
+            val closed = submitter()
+            closed.record { recorded }
+            advanceUntilIdle()
+            assertEquals(recorded, closed.recorded)
+
+            val reopened = submitter(formId = "form-2")
+            assertTrue(reopened !== closed)
+            assertNull(reopened.recorded)
+            assertNull(reopened.undelivered)
+        }
+
+    @Test
+    fun withNoIdentifierTheNextPersonGetsAFreshForm() =
+        runTest(dispatcher) {
+            val anonymous = PERSON.copy(identifier = null)
+            val previous = submitter(anonymous)
+            previous.record { recorded }
+            advanceUntilIdle()
+
+            val next = submitter(anonymous, "form-2")
+            assertNull(next.recorded)
+            var calls = 0
+            next.record {
+                calls++
+                recorded
+            }
+            advanceUntilIdle()
+            assertEquals(1, calls)
+        }
+
+    @Test
+    fun aSubmitInFlightWhenItsFormClosedNeverReachesTheNextForm() =
+        runTest(dispatcher) {
+            val answer = CompletableDeferred<RecordedPageConsent>()
+            val closed = submitter()
+            closed.record { answer.await() }
+            advanceUntilIdle()
+
+            val next = submitter(formId = "form-2")
+            assertFalse(next.submitting)
+            answer.complete(recorded)
+            advanceUntilIdle()
+
+            assertNull(next.recorded)
+            assertNull(next.undelivered)
+            assertEquals(recorded, closed.recorded)
+        }
 
     private companion object {
         val PERSON = PagePerson("token", "https://consent.example.test", "a@example.com", null)
+        const val FORM = "form-1"
     }
 }
