@@ -176,7 +176,13 @@ private fun parseTranslations(json: JSONObject?): Map<String, TranslationSet> {
                     )
             }
         }
-        result[lang] = TranslationSet(bannerDescription = set.stringOrNull("bannerDescription"), categories = categories)
+        result[lang] =
+            TranslationSet(
+                bannerDescription = set.stringOrNull("bannerDescription"),
+                categories = categories,
+                essentialLabel = set.stringOrNull("essentialLabel"),
+                nonEssentialLabel = set.stringOrNull("nonEssentialLabel"),
+            )
     }
     return result
 }

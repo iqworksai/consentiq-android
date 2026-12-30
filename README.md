@@ -314,6 +314,7 @@ Give your settings screen a "Privacy choices" entry that calls `ConsentIQ.showSh
 ## Sheet behavior
 
 - Title, button labels and category copy come from the property configuration in the visitor's language, so wording changes in the dashboard reach the app without an SDK update.
+- Each category carries the organization's Essential or Non-essential label, the same ones its consent pages show; a cleared label shows no tag.
 - The primary button is tinted with the banner's brand color, falling back to `#f97316`.
 - The sheet takes the banner's background and text colors from the dashboard when the server sends them, with secondary text and dividers matched to a light or dark background. Without them, it follows your app's Material theme.
 - Right-to-left languages (Arabic, Urdu, Kashmiri, Sindhi) lay the sheet out right-to-left.

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Cookie preferences show the organization's Essential and Non-essential labels beside each category, in the visitor's language. A cleared label shows no tag, and a server that does not send them leaves the sheet as before. New `TranslationSet.essentialLabel` and `TranslationSet.nonEssentialLabel`.
+- `PageConsentForm` shows no tag on a required item when the organization cleared its Essential label. It showed "Required".
+
 ## 1.3.0
 
 1.2.0 was never published. 1.3.0 is the first release after 1.0.0 and also carries its changes.

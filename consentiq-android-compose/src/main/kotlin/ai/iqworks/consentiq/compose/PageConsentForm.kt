@@ -738,7 +738,10 @@ internal fun pageChoices(
 internal fun itemTag(
     item: PageConsentItem,
     labels: Map<String, String>,
-): String? = if (item.isRequired) pageLabel(labels, "required") else labels["optional"]?.takeIf { it.isNotBlank() }
+): String? {
+    val tag = if (item.isRequired) labels["required"] ?: PAGE_DEFAULT_LABELS["required"] else labels["optional"]
+    return tag?.takeIf { it.isNotBlank() }
+}
 
 internal fun contentColorOn(color: Color): Color = if (isLightBackground(color)) Color(0xFF111827) else Color.White
 

@@ -59,6 +59,10 @@ class ConsentIQApiClientTest {
             assertEquals(listOf("ar", "ur", "ks", "sd"), config.rtl)
             assertEquals("We use cookies.", config.translations.getValue("en").bannerDescription)
             assertNull(config.translations.getValue("ar").bannerDescription)
+            assertEquals("Mandatory", config.translations.getValue("en").essentialLabel)
+            assertEquals("", config.translations.getValue("en").nonEssentialLabel)
+            assertNull(config.translations.getValue("ar").essentialLabel)
+            assertNull(config.translations.getValue("ar").nonEssentialLabel)
             assertEquals(
                 "Usage stats",
                 config.translations
