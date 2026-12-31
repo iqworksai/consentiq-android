@@ -316,7 +316,7 @@ object Fixtures {
               "autoBlock": false,
               $tcfBlock
               "translations": {
-                "en": { "bannerDescription": "We use cookies.", "categories": { "analytics": { "title": "Analytics", "description": "Usage stats" } } },
+                "en": { "bannerDescription": "We use cookies.", "essentialLabel": "Mandatory", "nonEssentialLabel": "", "categories": { "analytics": { "title": "Analytics", "description": "Usage stats" } } },
                 "ar": { "bannerDescription": null, "categories": { "analytics": { "title": "التحليلات", "description": "إحصاءات" } } }
               },
               "labels": {

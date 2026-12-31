@@ -1,6 +1,8 @@
 package ai.iqworks.consentiq.compose
 
 import ai.iqworks.consentiq.BannerConfig
+import ai.iqworks.consentiq.CategoryInfo
+import ai.iqworks.consentiq.TranslationSet
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 import org.junit.Assert.assertEquals
@@ -10,6 +12,34 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ConsentSheetHelpersTest {
+    private fun category(isRequired: Boolean) = CategoryInfo("code", true, isRequired, "Name", null, isRequired)
+
+    private fun tags(
+        essential: String?,
+        nonEssential: String?,
+    ) = TranslationSet(null, emptyMap(), essential, nonEssential)
+
+    @Test
+    fun categoryTagIsTheEssentialOrNonEssentialLabel() {
+        val translations = tags("Mandatory", "Your choice")
+        assertEquals("Mandatory", categoryTag(category(isRequired = true), translations))
+        assertEquals("Your choice", categoryTag(category(isRequired = false), translations))
+    }
+
+    @Test
+    fun aClearedCategoryTagShowsNone() {
+        assertNull(categoryTag(category(isRequired = true), tags("", "Optional")))
+        assertNull(categoryTag(category(isRequired = false), tags("Required", "")))
+    }
+
+    @Test
+    fun anOlderServerWithoutTagsShowsNone() {
+        for (required in listOf(true, false)) {
+            assertNull(categoryTag(category(required), tags(null, null)))
+            assertNull(categoryTag(category(required), null))
+        }
+    }
+
     @Test
     fun langParamIsAppendedWithQuestionMarkWhenUrlHasNoQuery() {
         assertEquals("https://x.test/notice?lang=en", withLangParam("https://x.test/notice", "en"))

@@ -113,6 +113,9 @@ public data class FormConsentNotice(
 public data class TranslationSet(
     val bannerDescription: String?,
     val categories: Map<String, CategoryTranslation>,
+    // The tags on a required and on any other category. Blank shows none; null from an older server.
+    val essentialLabel: String? = null,
+    val nonEssentialLabel: String? = null,
 )
 
 public data class CategoryTranslation(

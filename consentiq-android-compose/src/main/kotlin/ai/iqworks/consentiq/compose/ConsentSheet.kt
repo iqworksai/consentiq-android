@@ -257,7 +257,18 @@ private fun CategoryRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(text = title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = title,
+                    modifier = Modifier.weight(1f, fill = false),
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Medium,
+                )
+                categoryTag(category, translations)?.let { tag ->
+                    Spacer(Modifier.width(6.dp))
+                    Text(text = tag, style = MaterialTheme.typography.labelSmall, color = primary)
+                }
+            }
             if (!description.isNullOrBlank()) {
                 Text(
                     text = description,
@@ -278,6 +289,14 @@ private fun CategoryRow(
                 ),
         )
     }
+}
+
+internal fun categoryTag(
+    category: CategoryInfo,
+    translations: TranslationSet?,
+): String? {
+    val tag = if (category.isRequired) translations?.essentialLabel else translations?.nonEssentialLabel
+    return tag?.takeIf { it.isNotBlank() }
 }
 
 private fun initialSelection(

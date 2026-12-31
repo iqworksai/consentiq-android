@@ -93,6 +93,7 @@ class PageConsentFormHelpersTest {
     fun requiredItemsCarryTheServersTag() {
         assertEquals("Required", itemTag(required, emptyMap()))
         assertEquals("*", itemTag(required, mapOf("required" to "*", "optional" to "")))
+        assertNull(itemTag(required, mapOf("required" to "")))
         assertNull(itemTag(optional, mapOf("optional" to "")))
         assertEquals("Optional", itemTag(optional, mapOf("optional" to "Optional")))
     }
