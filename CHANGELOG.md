@@ -4,6 +4,7 @@
 
 - Cookie preferences show the organization's Essential and Non-essential labels beside each category, in the visitor's language. A cleared label shows no tag, and a server that does not send them leaves the sheet as before. New `TranslationSet.essentialLabel` and `TranslationSet.nonEssentialLabel`.
 - `PageConsentForm` shows no tag on a required item when the organization cleared its Essential label. It showed "Required".
+- `PageConsentForm` keeps an item's Essential or Non-essential label visible beside a long item name. The name took the whole line and hid it.
 
 ## 1.3.0
 
